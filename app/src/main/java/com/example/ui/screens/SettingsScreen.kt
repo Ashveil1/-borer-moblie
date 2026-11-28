@@ -92,7 +92,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.AgentProfile
 import com.example.data.ApiKind
 import com.example.data.ContextSource
 import com.example.data.McpServerConfig
@@ -102,6 +101,7 @@ import com.example.data.ProviderProfile
 import com.example.data.ShellBackend
 import com.example.mcp.McpConnectionStatus
 import com.example.mcp.McpServerState
+import com.example.provider.GeminiLiveProtocol
 import com.example.provider.ModelCatalogEntry
 import com.example.runtime.BackgroundKeepAliveController
 import com.example.runtime.UbuntuProotRuntime
@@ -122,6 +122,7 @@ private data class ProviderPreset(
 )
 
 private val providerPresets = listOf(
+    ProviderPreset("Gemini Live", "gemini-live", GeminiLiveProtocol.DEFAULT_BASE_URL, "gemini-3.8-live", ApiKind.GEMINI_LIVE),
     ProviderPreset("OpenAI", "openai", "https://api.openai.com/v1", "gpt-5", ApiKind.RESPONSES),
     ProviderPreset("OpenRouter", "openrouter", "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4", ApiKind.CHAT),
     ProviderPreset("DeepSeek", "deepseek", "https://api.deepseek.com/v1", "deepseek-reasoner", ApiKind.CHAT),
@@ -546,6 +547,7 @@ private fun ProviderEditorDialog(
     var temp by remember { mutableStateOf(initial?.temperature?.toString().orEmpty()) }
     var topP by remember { mutableStateOf(initial?.topP?.toString().orEmpty()) }
     var reasoningEffort by remember { mutableStateOf(initial?.reasoningEffort.orEmpty()) }
+    var voiceName by remember { mutableStateOf(initial?.voiceName.orEmpty()) }
     var parallel by remember { mutableStateOf(initial?.parallelToolCalls ?: true) }
     var headersRaw by remember {
         mutableStateOf(
@@ -561,20 +563,18 @@ private fun ProviderEditorDialog(
 
     val trimmedUrl = baseUrl.trim()
     val parsedUri = runCatching { URI(trimmedUrl) }.getOrNull()
-    val urlSchemeOk = parsedUri?.scheme?.equals("http", ignoreCase = true) == true ||
-        parsedUri?.scheme?.equals("https", ignoreCase = true) == true
+    val urlSchemeOk = parsedUri?.scheme?.lowercase() in setOf("http", "https", "ws", "wss")
     val urlError = when {
         trimmedUrl.isBlank() -> "Base URL is required"
         trimmedUrl.any { it.isWhitespace() } -> "URL cannot contain spaces"
-        !trimmedUrl.startsWith("http://", ignoreCase = true) &&
-            !trimmedUrl.startsWith("https://", ignoreCase = true) -> "Must start with http:// or https://"
-        !urlSchemeOk || parsedUri?.host.isNullOrBlank() -> "Enter a valid URL host"
+        !urlSchemeOk || parsedUri?.host.isNullOrBlank() -> "Enter a valid http(s):// or ws(s):// URL"
         else -> null
     }
     val modelError = if (model.isBlank()) "Model ID is required" else null
     val keyError = if (apiKey.isBlank()) "API key is required (use 'ollama' for local)" else null
     val formValid = urlError == null && modelError == null && keyError == null
     val canQueryCatalog = urlError == null && keyError == null
+    val liveThinkingSupported = apiKind != ApiKind.GEMINI_LIVE || ProviderProfile.supportsLiveThinking(model)
 
     fun buildDraft(): ProviderProfile {
         val parsedCtx = ctxWindow.trim().toIntOrNull() ?: 0
@@ -603,9 +603,10 @@ private fun ProviderEditorDialog(
             maxOutputTokens = (maxOut.trim().toIntOrNull() ?: 8192).coerceIn(256, 131_072),
             temperature = temp.trim().toDoubleOrNull(),
             topP = topP.trim().toDoubleOrNull(),
-            reasoningEffort = reasoningEffort.takeIf { it.isNotBlank() },
+            reasoningEffort = if (liveThinkingSupported) reasoningEffort.takeIf { it.isNotBlank() } else null,
             parallelToolCalls = parallel,
-            extraHeaders = parsedHeaders
+            extraHeaders = parsedHeaders,
+            voiceName = if (apiKind == ApiKind.GEMINI_LIVE) voiceName.trim().takeIf { it.isNotBlank() } else null
         )
     }
 
@@ -633,7 +634,11 @@ private fun ProviderEditorDialog(
                 CleanOutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = "Base URL (OpenAI-compatible /v1)",
+                    label = if (apiKind == ApiKind.GEMINI_LIVE) {
+                        "Gemini Base URL (or wss://...)"
+                    } else {
+                        "Base URL (OpenAI-compatible /v1)"
+                    },
                     singleLine = true,
                     isError = (showValidation || baseUrl.isNotBlank()) && urlError != null,
                     supportingText = if ((showValidation || baseUrl.isNotBlank()) && urlError != null) urlError else null,
@@ -643,13 +648,34 @@ private fun ProviderEditorDialog(
                 CleanOutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
-                    label = "Model ID (e.g. gpt-5, deepseek-reasoner)",
+                    label = if (apiKind == ApiKind.GEMINI_LIVE) {
+                        "Live Model ID (e.g. gemini-3.8-live)"
+                    } else {
+                        "Model ID (e.g. gpt-5, deepseek-reasoner)"
+                    },
                     singleLine = true,
                     isError = showValidation && modelError != null,
                     supportingText = if (showValidation && modelError != null) modelError else null,
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                     modifier = Modifier.fillMaxWidth().testTag("provider_model_input")
                 )
+                if (apiKind == ApiKind.GEMINI_LIVE) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("gemini-3.8-live", "gemini-3.8-live-extended-thinking").forEach { presetModel ->
+                            CleanFilterPill(
+                                label = presetModel,
+                                selected = model.trim() == presetModel,
+                                onClick = {
+                                    model = presetModel
+                                    if (ctxWindow.isBlank()) ctxWindow = "131072"
+                                }
+                            )
+                        }
+                    }
+                }
                 CleanOutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
@@ -780,10 +806,33 @@ private fun ProviderEditorDialog(
                 CleanSegmentedControl(
                     options = listOf(
                         SegmentTab("Chat", "provider_api_chat"),
-                        SegmentTab("Responses", "provider_api_responses")
+                        SegmentTab("Responses", "provider_api_responses"),
+                        SegmentTab("Gemini Live", "provider_api_gemini_live")
                     ),
-                    selectedIndex = if (apiKind == ApiKind.CHAT) 0 else 1,
-                    onSelect = { idx -> apiKind = if (idx == 0) ApiKind.CHAT else ApiKind.RESPONSES }
+                    selectedIndex = when (apiKind) {
+                        ApiKind.CHAT -> 0
+                        ApiKind.RESPONSES -> 1
+                        ApiKind.GEMINI_LIVE -> 2
+                    },
+                    onSelect = { idx ->
+                        val nextKind = when (idx) {
+                            0 -> ApiKind.CHAT
+                            1 -> ApiKind.RESPONSES
+                            else -> ApiKind.GEMINI_LIVE
+                        }
+                        apiKind = nextKind
+                        if (nextKind == ApiKind.GEMINI_LIVE) {
+                            if (baseUrl.isBlank() || baseUrl.contains("openai.com")) {
+                                baseUrl = GeminiLiveProtocol.DEFAULT_BASE_URL
+                            }
+                            if (model.isBlank()) {
+                                model = "gemini-3.8-live"
+                            }
+                            if (ctxWindow.isBlank()) {
+                                ctxWindow = "131072"
+                            }
+                        }
+                    }
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -805,8 +854,25 @@ private fun ProviderEditorDialog(
                     )
                 }
 
+                if (apiKind == ApiKind.GEMINI_LIVE) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    SectionHeader(title = "Live Voice")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("" to "Default", "Aoede" to "Aoede", "Puck" to "Puck", "Kore" to "Kore", "Charon" to "Charon", "Fenrir" to "Fenrir").forEach { (v, label) ->
+                            CleanFilterPill(
+                                label = label,
+                                selected = voiceName.equals(v, ignoreCase = true),
+                                onClick = { voiceName = v }
+                            )
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                SectionHeader(title = "Sampling & Reasoning")
+                SectionHeader(title = if (apiKind == ApiKind.GEMINI_LIVE) "Sampling & Thinking Level" else "Sampling & Reasoning")
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CleanOutlinedTextField(
@@ -827,17 +893,25 @@ private fun ProviderEditorDialog(
                     )
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("" to "Auto", "low" to "low", "medium" to "medium", "high" to "high").forEach { (eff, label) ->
-                        CleanFilterPill(
-                            label = label,
-                            selected = reasoningEffort == eff,
-                            onClick = { reasoningEffort = eff }
-                        )
+                if (liveThinkingSupported) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("" to "Auto", "low" to "low", "medium" to "medium", "high" to "high").forEach { (eff, label) ->
+                            CleanFilterPill(
+                                label = label,
+                                selected = reasoningEffort == eff,
+                                onClick = { reasoningEffort = eff }
+                            )
+                        }
                     }
+                } else {
+                    Text(
+                        text = "Thinking level is omitted for gemini-3.8-live (supported on gemini-3.8-live-extended-thinking).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Row(
@@ -1304,31 +1378,6 @@ private fun AgentSettingsPane(
             .fillMaxSize()
     ) {
         item {
-            SectionHeader(title = "Agent Persona")
-            HairlineCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CleanSegmentedControl(
-                        options = AgentProfile.entries.map { p ->
-                            SegmentTab(p.label, "settings_profile_${p.wire}")
-                        },
-                        selectedIndex = AgentProfile.entries.indexOf(settings.agentProfile).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            AgentProfile.entries.getOrNull(idx)?.let { picked ->
-                                vm.setAgentProfile(picked)
-                                onFeedback("Switched persona to ${picked.label}")
-                            }
-                        }
-                    )
-                    Text(
-                        text = settings.agentProfile.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        item {
             SectionHeader(title = "Behavior & Approvals")
             GroupedListCard {
                 GroupedSwitchRow(
@@ -1556,14 +1605,14 @@ private fun AgentSettingsPane(
             HairlineCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Appended after core borer instructions for every session.",
+                        "Appended after core personal AI agent instructions for every chat.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     CleanOutlinedTextField(
                         value = customInstr,
                         onValueChange = { customInstr = it },
-                        label = "Optional operator rules",
+                        label = "Personal preferences & custom rules",
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1735,7 +1784,7 @@ private fun AlertsSettingsPane(
             HairlineCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Autonomous runs and hunt queue summaries dispatch to all configured channels below.",
+                        "Autonomous runs and batch task queue summaries dispatch to all configured channels below.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

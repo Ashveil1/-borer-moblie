@@ -143,7 +143,7 @@ fun IntelScreen(
                 .imePadding()
         ) {
             CleanScreenTopBar(
-                title = "Notes & Reports",
+                title = "Notes & Hub",
                 onOpenDrawer = onOpenDrawer
             )
 
@@ -151,7 +151,7 @@ fun IntelScreen(
                 tabs = listOf(
                     SegmentTab("Reports", "tab_intel_findings", count = findings.size),
                     SegmentTab("Notes", "tab_intel_notes", count = notes.size),
-                    SegmentTab("Network", "tab_intel_audit", count = httpLogs.size),
+                    SegmentTab("Activity", "tab_intel_audit", count = httpLogs.size),
                     SegmentTab("Artifacts", "tab_intel_artifacts", count = artifacts.size)
                 ),
                 selectedIndex = tabIdx,
@@ -262,9 +262,9 @@ private fun FindingsPane(
     if (findings.isEmpty()) {
         CleanEmptyState(
             icon = Icons.Rounded.Description,
-            title = "No findings in this run",
-            subtitle = "Confirmed issues with CVSS 3.1 scores and Markdown reports appear here.",
-            actionLabel = "Add Finding",
+            title = "No saved reports yet",
+            subtitle = "Structured summaries, research briefs, and technical reports appear here.",
+            actionLabel = "New Report",
             onAction = onAddFinding
         )
         return
@@ -372,7 +372,7 @@ private fun NotesAndTodoPane(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Run Todo Checklist", style = MaterialTheme.typography.titleMedium)
+                            Text("Personal Checklist", style = MaterialTheme.typography.titleMedium)
                             if (todos.isNotEmpty()) {
                                 CleanStatusBadge(text = "$doneTodos/${todos.size}")
                             }
@@ -385,7 +385,7 @@ private fun NotesAndTodoPane(
                         CleanOutlinedTextField(
                             value = newTodoText,
                             onValueChange = { newTodoText = it },
-                            placeholder = "Add hunting task...",
+                            placeholder = "Add a task or reminder...",
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("todo_input")
                         )
@@ -485,7 +485,7 @@ private fun NotesAndTodoPane(
                         )
                         Text(
                             text = if (searchQuery.isNotBlank() || selectedKind != null) "No notes match the current filter."
-                            else "No notes saved yet. Tap + to record an endpoint, credential, or lead.",
+                            else "No notes saved yet. Tap + to save a fact, idea, bookmark, or note.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -547,15 +547,15 @@ private fun AuditTrailPane(
         item {
             GroupedListCard {
                 KeyValueStatRow(
-                    label = "Mode",
-                    value = "Open · $requestsAllowed req logged",
+                    label = "Web & HTTP",
+                    value = "$requestsAllowed req logged",
                     valueColor = MaterialTheme.colorScheme.onSurface
                 )
                 if (hostsReached.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(
-                            "Hosts Reached",
+                            "Domains Visited",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -586,7 +586,7 @@ private fun AuditTrailPane(
                 item {
                     HairlineCard {
                         Text(
-                            text = "No HTTP traffic logged in http.jsonl yet.",
+                            text = "No web requests logged in http.jsonl yet.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -718,7 +718,7 @@ private fun NewFindingDialog(
 ) {
     var title by remember { mutableStateOf("") }
     var asset by remember { mutableStateOf("") }
-    var vector by remember { mutableStateOf("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N") }
+    var vector by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
     var impact by remember { mutableStateOf("") }
     var remediation by remember { mutableStateOf("") }
@@ -729,7 +729,7 @@ private fun NewFindingDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-        title = { Text("New Finding + CVSS 3.1") },
+        title = { Text("New Structured Report") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -738,26 +738,27 @@ private fun NewFindingDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 CleanOutlinedTextField(value = title, onValueChange = { title = it }, label = "Title", singleLine = true, modifier = Modifier.fillMaxWidth())
-                CleanOutlinedTextField(value = asset, onValueChange = { asset = it }, label = "Asset / Endpoint", singleLine = true, modifier = Modifier.fillMaxWidth())
+                CleanOutlinedTextField(value = asset, onValueChange = { asset = it }, label = "Topic / Context", singleLine = true, modifier = Modifier.fillMaxWidth())
                 CleanOutlinedTextField(
                     value = vector,
                     onValueChange = { vector = it },
-                    label = "CVSS 3.1 Vector",
+                    label = "CVSS 3.1 Vector (optional)",
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                     modifier = Modifier.fillMaxWidth()
                 )
-                CleanStatusBadge(
-                    text = when {
-                        preview != null -> "CVSS ${"%.1f".format(preview.base)} (${preview.severity.uppercase()})"
-                        vector.isBlank() -> "Optional CVSS 3.1 vector"
-                        else -> "Invalid CVSS 3.1 vector"
-                    },
-                    inverted = preview != null
-                )
+                if (vector.isNotBlank()) {
+                    CleanStatusBadge(
+                        text = when {
+                            preview != null -> "CVSS ${"%.1f".format(preview.base)} (${preview.severity.uppercase()})"
+                            else -> "Invalid CVSS 3.1 vector"
+                        },
+                        inverted = preview != null
+                    )
+                }
                 CleanOutlinedTextField(value = summary, onValueChange = { summary = it }, label = "Summary", minLines = 2, modifier = Modifier.fillMaxWidth())
-                CleanOutlinedTextField(value = impact, onValueChange = { impact = it }, label = "Impact", minLines = 2, modifier = Modifier.fillMaxWidth())
-                CleanOutlinedTextField(value = remediation, onValueChange = { remediation = it }, label = "Remediation", minLines = 2, modifier = Modifier.fillMaxWidth())
+                CleanOutlinedTextField(value = impact, onValueChange = { impact = it }, label = "Key Details / Impact", minLines = 2, modifier = Modifier.fillMaxWidth())
+                CleanOutlinedTextField(value = remediation, onValueChange = { remediation = it }, label = "Next Steps / Recommendations", minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -798,7 +799,7 @@ private fun NewNoteDialog(
                         CleanFilterPill(label = k.wire, selected = kind == k, onClick = { kind = k })
                     }
                 }
-                CleanOutlinedTextField(value = key, onValueChange = { key = it }, label = "Key (e.g. /api/users?id)", singleLine = true, modifier = Modifier.fillMaxWidth())
+                CleanOutlinedTextField(value = key, onValueChange = { key = it }, label = "Title / Key (e.g. Travel plan, API ref)", singleLine = true, modifier = Modifier.fillMaxWidth())
                 CleanOutlinedTextField(value = body, onValueChange = { body = it }, label = "Body", minLines = 3, modifier = Modifier.fillMaxWidth())
                 CleanOutlinedTextField(value = tags, onValueChange = { tags = it }, label = "Tags (comma separated)", singleLine = true, modifier = Modifier.fillMaxWidth())
             }

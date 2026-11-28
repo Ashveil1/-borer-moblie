@@ -121,10 +121,10 @@ private data class DrawerNavItem(
 )
 
 private val drawerNavItems = listOf(
-    DrawerNavItem(ConsoleRoute, "Borer Chat", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_console"),
-    DrawerNavItem(SessionsRoute, "Sessions & Batch", Icons.Rounded.History, Icons.Outlined.History, "nav_sessions"),
-    DrawerNavItem(IntelRoute, "Notes & Reports", Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks, "nav_intel"),
-    DrawerNavItem(LabRoute, "Workspace & Skills", Icons.Rounded.Terminal, Icons.Outlined.Terminal, "nav_lab"),
+    DrawerNavItem(ConsoleRoute, "Assistant", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_console"),
+    DrawerNavItem(SessionsRoute, "Chats & Tasks", Icons.Rounded.History, Icons.Outlined.History, "nav_sessions"),
+    DrawerNavItem(IntelRoute, "Notes & Hub", Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks, "nav_intel"),
+    DrawerNavItem(LabRoute, "Memory & Tools", Icons.Rounded.Terminal, Icons.Outlined.Terminal, "nav_lab"),
     DrawerNavItem(SettingsRoute, "Settings", Icons.Rounded.Tune, Icons.Outlined.Tune, "nav_settings")
 )
 
@@ -485,7 +485,7 @@ private fun BorerDrawerContent(
             if (filteredSessions.isEmpty()) {
                 item {
                     Text(
-                        text = if (search.isBlank()) "No saved sessions yet" else "No matching sessions",
+                        text = if (search.isBlank()) "No saved chats yet" else "No matching chats",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
@@ -578,9 +578,9 @@ private fun BorerDrawerContent(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (consoleState.providerConfigured) {
-                            "${consoleState.activeModel} · ${consoleState.agentProfile.label}"
+                            "Personal Agent · ${consoleState.activeModel}"
                         } else {
-                            "Configure provider · ${consoleState.agentProfile.label}"
+                            "Personal Agent · Configure provider"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

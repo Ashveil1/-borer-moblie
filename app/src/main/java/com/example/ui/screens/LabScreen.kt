@@ -80,7 +80,7 @@ fun LabScreen(
             .imePadding()
     ) {
         CleanScreenTopBar(
-            title = "Workspace & Skills",
+            title = "Memory & Tools",
             onOpenDrawer = onOpenDrawer,
             trailing = {
                 IconButton(
@@ -99,7 +99,7 @@ fun LabScreen(
         CleanSegmentBar(
             tabs = listOf(
                 "Memory" to "tab_lab_memory",
-                "Workbench" to "tab_lab_workbench",
+                "Toolkit" to "tab_lab_workbench",
                 "Skills" to "tab_lab_skills"
             ),
             selectedIndex = tabIdx,
@@ -137,10 +137,10 @@ private fun MemoryPane(vm: BorerViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Cross-Session Memory", style = MaterialTheme.typography.titleMedium)
+                        Text("Long-Term Memory", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "${experiences.size} experience · ${techniques.size} techniques · ${targets.size} hosts",
+                            "${experiences.size} context · ${techniques.size} workflows · ${targets.size} sites",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -176,7 +176,7 @@ private fun MemoryPane(vm: BorerViewModel) {
                         Text("No learned memory yet", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Borer records successful techniques, stack experience, and target profiles as sessions run, or tap Record above.",
+                            text = "Your assistant remembers helpful workflows, preferences, and context across chats—or tap Record above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -186,7 +186,7 @@ private fun MemoryPane(vm: BorerViewModel) {
         }
 
         if (techniques.isNotEmpty()) {
-            item { SectionHeader(title = "Ranked Techniques", trailing = "${techniques.size}") }
+            item { SectionHeader(title = "Saved Workflows", trailing = "${techniques.size}") }
             items(techniques, key = { "tech_${it.id}" }) { t ->
                 HairlineCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,7 +215,7 @@ private fun MemoryPane(vm: BorerViewModel) {
         }
 
         if (experiences.isNotEmpty()) {
-            item { SectionHeader(title = "Stack Experience", trailing = "${experiences.size}") }
+            item { SectionHeader(title = "Learned Context", trailing = "${experiences.size}") }
             items(experiences, key = { "exp_${it.id}" }) { e ->
                 HairlineCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +253,7 @@ private fun MemoryPane(vm: BorerViewModel) {
         }
 
         if (targets.isNotEmpty()) {
-            item { SectionHeader(title = "Target Host Profiles", trailing = "${targets.size}") }
+            item { SectionHeader(title = "Visited Sites & Hosts", trailing = "${targets.size}") }
             items(targets, key = { "host_${it.host}" }) { h ->
                 HairlineCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +283,7 @@ private fun MemoryPane(vm: BorerViewModel) {
     }
 
     if (showAddExp) {
-        var fp by remember { mutableStateOf("php+mysql|sqli") }
+        var fp by remember { mutableStateOf("daily|workflow") }
         var approach by remember { mutableStateOf("") }
         var outcome by remember { mutableStateOf("") }
         var worked by remember { mutableStateOf(true) }
@@ -293,7 +293,7 @@ private fun MemoryPane(vm: BorerViewModel) {
             containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-            title = { Text("Record Experience") },
+            title = { Text("Record Memory") },
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -304,7 +304,7 @@ private fun MemoryPane(vm: BorerViewModel) {
                     CleanOutlinedTextField(
                         value = fp,
                         onValueChange = { fp = it },
-                        label = "Fingerprint (stack|vuln)",
+                        label = "Topic / Tag (e.g. daily|workflow)",
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         modifier = Modifier.fillMaxWidth()
@@ -312,13 +312,13 @@ private fun MemoryPane(vm: BorerViewModel) {
                     CleanOutlinedTextField(
                         value = approach,
                         onValueChange = { approach = it },
-                        label = "Approach tried",
+                        label = "What worked / Approach",
                         modifier = Modifier.fillMaxWidth()
                     )
                     CleanOutlinedTextField(
                         value = outcome,
                         onValueChange = { outcome = it },
-                        label = "Outcome / signal",
+                        label = "Outcome / Preference",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(
@@ -350,17 +350,17 @@ private fun MemoryPane(vm: BorerViewModel) {
 private fun WorkbenchPane() {
     var toolMode by remember { mutableIntStateOf(0) }
     var tfOp by remember { mutableStateOf("base64") }
-    var tfInput by remember { mutableStateOf("borer security test") }
+    var tfInput by remember { mutableStateOf("Hello from Borer Personal Agent") }
     var tfAlgo by remember { mutableStateOf("sha256") }
     var tfKey by remember { mutableStateOf("") }
     var tfOffset by remember { mutableStateOf("0") }
 
-    var mutSeed by remember { mutableStateOf("admin' OR 1=1--") }
+    var mutSeed by remember { mutableStateOf("hello world") }
     var mutRules by remember { mutableStateOf(setOf("url", "case", "terminator")) }
     var mutContexts by remember { mutableStateOf(setOf<String>()) }
 
-    var diffA by remember { mutableStateOf("HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"ok\":true,\"role\":\"guest\"}") }
-    var diffB by remember { mutableStateOf("HTTP/1.1 403 Forbidden\nContent-Type: application/json\n\n{\"ok\":false,\"error\":\"denied\"}") }
+    var diffA by remember { mutableStateOf("{\n  \"status\": \"draft\",\n  \"items\": [\"notes\", \"tasks\"]\n}") }
+    var diffB by remember { mutableStateOf("{\n  \"status\": \"ready\",\n  \"items\": [\"notes\", \"tasks\", \"summary\"]\n}") }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
@@ -550,7 +550,7 @@ private fun WorkbenchPane() {
                             CleanOutlinedTextField(
                                 value = diffA,
                                 onValueChange = { diffA = it },
-                                label = "Baseline (A)",
+                                label = "Original (A)",
                                 minLines = 4,
                                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                 modifier = Modifier.fillMaxWidth()
@@ -558,7 +558,7 @@ private fun WorkbenchPane() {
                             CleanOutlinedTextField(
                                 value = diffB,
                                 onValueChange = { diffB = it },
-                                label = "Probe (B)",
+                                label = "Revised (B)",
                                 minLines = 4,
                                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                 modifier = Modifier.fillMaxWidth()

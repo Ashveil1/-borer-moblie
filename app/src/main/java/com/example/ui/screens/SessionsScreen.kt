@@ -105,7 +105,7 @@ fun SessionsScreen(
             .imePadding()
     ) {
         CleanScreenTopBar(
-            title = "Sessions & Batch",
+            title = "Chats & Tasks",
             onOpenDrawer = onOpenDrawer
         )
 
@@ -113,7 +113,7 @@ fun SessionsScreen(
             tabs = listOf(
                 SegmentTab("Active", "tab_sessions_active", count = activeSessions.size),
                 SegmentTab("Archived", "tab_sessions_archived", count = archivedSessions.size),
-                SegmentTab("Batch", "tab_hunt_queue", count = huntItems.size.takeIf { it > 0 })
+                SegmentTab("Tasks", "tab_hunt_queue", count = huntItems.size.takeIf { it > 0 })
             ),
             selectedIndex = tabIdx,
             onSelect = { tabIdx = it },
@@ -171,11 +171,11 @@ private fun SessionListPane(
     if (sessions.isEmpty()) {
         CleanEmptyState(
             icon = if (isArchived) Icons.Rounded.Archive else Icons.Rounded.History,
-            title = if (isArchived) "No archived sessions" else "No active sessions yet",
+            title = if (isArchived) "No archived chats" else "No active chats yet",
             subtitle = if (isArchived) {
-                "Archived runs will appear here for later review or forking."
+                "Archived conversations will appear here for later review or branching."
             } else {
-                "Start a conversation in Borer Chat to create and save your first run."
+                "Start a conversation in Assistant to create and save your first chat."
             }
         )
         return
@@ -309,8 +309,8 @@ private fun SessionListPane(
             containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-            title = { Text("Delete Session?") },
-            text = { Text("Permanently remove \"${target.title}\" and all its saved notes, findings, and artifacts?") },
+            title = { Text("Delete Chat?") },
+            text = { Text("Permanently remove \"${target.title}\" and all its saved notes, reports, and artifacts?") },
             confirmButton = {
                 CleanPrimaryButton(
                     onClick = { onDelete(target); pendingDelete = null }
@@ -358,14 +358,14 @@ private fun HuntQueuePane(
                         }
                     }
                     Text(
-                        "One isolated autonomous session per line (research topics, coding tasks, URLs, or targets).",
+                        "Run a list of tasks automatically, one isolated session per line (research topics, summaries, coding tasks, or URLs).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     CleanOutlinedTextField(
                         value = targetsText,
                         onValueChange = { targetsText = it },
-                        label = "Items / tasks (one per line)",
+                        label = "Tasks or topics (one per line)",
                         minLines = 3,
                         maxLines = 6,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
@@ -390,7 +390,7 @@ private fun HuntQueuePane(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Start queue", modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Start Batch Queue")
+                                Text("Start Task Queue")
                             }
                         } else {
                             CleanOutlinedButton(

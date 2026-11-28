@@ -569,7 +569,7 @@ class OpenAICompatClient(
 
     companion object {
         private val RETRYABLE_STATUS = setOf(408, 409, 425, 429, 500, 502, 503, 504, 529)
-        private val sharedHttpClient: OkHttpClient by lazy {
+        internal val sharedHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.MINUTES)

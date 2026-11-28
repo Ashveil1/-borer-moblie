@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ApiKind {
     CHAT,
-    RESPONSES
+    RESPONSES,
+    GEMINI_LIVE
 }
 
 @Serializable
@@ -32,8 +33,14 @@ data class ProviderProfile(
     val topP: Double? = null,
     val reasoningEffort: String? = null,
     val parallelToolCalls: Boolean = true,
-    val extraHeaders: Map<String, String> = emptyMap()
-)
+    val extraHeaders: Map<String, String> = emptyMap(),
+    val voiceName: String? = null
+) {
+    companion object {
+        fun supportsLiveThinking(model: String): Boolean =
+            model.trim().contains("extended-thinking", ignoreCase = true)
+    }
+}
 
 @Serializable
 enum class ShellBackend(val wire: String, val label: String) {

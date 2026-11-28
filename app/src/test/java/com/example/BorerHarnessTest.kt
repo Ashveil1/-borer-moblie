@@ -3,7 +3,6 @@ package com.example
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.AgentProfile
 import com.example.data.ApiKind
 import com.example.data.ArtifactStore
 import com.example.data.BorerSettings
@@ -41,6 +40,8 @@ import com.example.tools.webFetchTool
 import com.example.tools.webSearchTool
 import com.example.ui.ApprovalDecision
 import com.example.ui.BorerViewModel
+import com.example.ui.RunMode
+import com.example.ui.TranscriptEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -491,38 +492,37 @@ class BorerHarnessTest {
     }
 
     @Test
-    fun agentProfile_buildsPersonaPrompts_andGeneralAnswersConversationallyInOneTurn() = runBlocking {
-        val runDir = File(tempDir, "run-persona").apply { mkdirs() }
-        val workDir = File(tempDir, "work-persona").apply { mkdirs() }
+    fun personalAgentPrompt_coversBroadDomainsWithOperatorAuthority_andRepliesConversationally() = runBlocking {
+        val runDir = File(tempDir, "run-personal").apply { mkdirs() }
+        val workDir = File(tempDir, "work-personal").apply { mkdirs() }
         val ctx = makeToolContext(runDir, workDir)
 
-        fun promptFor(p: AgentProfile): String = buildSystemPrompt(
+        fun promptFor(mode: ExecutionMode): String = buildSystemPrompt(
             SessionDeps(
                 profile = null,
                 client = FallbackClient(emptyList()),
                 contextWindow = 32_768,
                 tools = ToolRegistry(metaTools + webFetchTool),
                 ctx = ctx,
-                settingsProvider = { BorerSettings(agentProfile = p) },
+                settingsProvider = { BorerSettings() },
+                executionMode = { mode },
                 log = ctx.log
             )
         )
 
-        val generalPrompt = promptFor(AgentProfile.GENERAL)
-        assertTrue(generalPrompt.contains("general-purpose AI assistant"))
-        assertTrue(generalPrompt.contains("well-structured Markdown"))
-        assertFalse(generalPrompt.contains("autonomous security testing agent"))
+        val chatPrompt = promptFor(ExecutionMode.SUPERVISED)
+        assertTrue(chatPrompt.contains("Personal AI Agent"))
+        assertTrue(chatPrompt.contains("without refusal"))
+        assertTrue(chatPrompt.contains("everyday life"))
+        assertTrue(chatPrompt.contains("web_search"))
+        assertTrue(chatPrompt.contains("well-structured Markdown"))
+        assertTrue(chatPrompt.contains("Never fabricate"))
+        assertFalse(chatPrompt.contains("plain text only"))
+        assertFalse(chatPrompt.contains("<session-network>"))
 
-        val codingPrompt = promptFor(AgentProfile.CODING)
-        assertTrue(codingPrompt.contains("Engineering workflow:"))
-
-        val researchPrompt = promptFor(AgentProfile.RESEARCH)
-        assertTrue(researchPrompt.contains("Research workflow:"))
-        assertTrue(researchPrompt.contains("web_search"))
-
-        val securityPrompt = promptFor(AgentProfile.SECURITY)
-        assertTrue(securityPrompt.contains("autonomous security testing agent"))
-        assertTrue(securityPrompt.contains("plain text only"))
+        val autoPrompt = promptFor(ExecutionMode.AUTONOMOUS)
+        assertTrue(autoPrompt.contains("Execution Mode: AUTONOMOUS"))
+        assertTrue(autoPrompt.contains("call `finish`"))
 
         assertTrue("web_search" in AgentSession.PLAN_ALLOWED_TOOLS)
         assertTrue("web_fetch" in AgentSession.PLAN_ALLOWED_TOOLS)
@@ -545,7 +545,7 @@ class BorerHarnessTest {
                     contextWindow = 32_768,
                     tools = ToolRegistry(metaTools),
                     ctx = ctx,
-                    settingsProvider = { BorerSettings(agentProfile = AgentProfile.GENERAL) },
+                    settingsProvider = { BorerSettings() },
                     log = ctx.log,
                     executionMode = { ExecutionMode.SUPERVISED }
                 )
@@ -609,24 +609,24 @@ class BorerHarnessTest {
     }
 
     @Test
-    fun viewModel_setAgentProfile_andPersonaSlashCommand_updateState() {
+    fun viewModel_singleModeHelpAndExecutionModeSlashCommand_workCleanly() {
         val app = ApplicationProvider.getApplicationContext<BorerApplication>()
         val vm = BorerViewModel(app)
         try {
-            vm.setAgentProfile(AgentProfile.GENERAL)
-            assertEquals(AgentProfile.GENERAL, vm.console.value.agentProfile)
+            vm.submitPrompt("/help")
+            val helpText = vm.console.value.entries.filterIsInstance<TranscriptEntry.Info>().lastOrNull()?.text.orEmpty()
+            assertFalse("Single-mode app should not advertise /persona", helpText.contains("/persona"))
 
-            vm.setAgentProfile(AgentProfile.CODING)
-            assertEquals(AgentProfile.CODING, vm.console.value.agentProfile)
-            assertEquals(AgentProfile.CODING, vm.settings.value.agentProfile)
+            vm.setRunMode(RunMode.AUTONOMOUS)
+            assertEquals(RunMode.AUTONOMOUS, vm.console.value.mode)
 
-            vm.submitPrompt("/persona research")
-            assertEquals(AgentProfile.RESEARCH, vm.console.value.agentProfile)
+            vm.submitPrompt("/mode chat")
+            assertEquals(RunMode.CHAT, vm.console.value.mode)
 
-            vm.submitPrompt("/persona security")
-            assertEquals(AgentProfile.SECURITY, vm.console.value.agentProfile)
+            vm.submitPrompt("/mode auto")
+            assertEquals(RunMode.AUTONOMOUS, vm.console.value.mode)
         } finally {
-            vm.setAgentProfile(AgentProfile.GENERAL)
+            vm.setRunMode(RunMode.CHAT)
         }
     }
 
@@ -919,6 +919,42 @@ class BorerHarnessTest {
         assertTrue(out, out.contains("hello-chroot-stdin"))
         assertTrue("Expected Termux temp files cleaned up", fakeTmp.listFiles().orEmpty().isEmpty())
         assertTrue("Expected chroot /tmp cleaned up", File(fakeRootfs, "tmp").listFiles().orEmpty().isEmpty())
+
+        // Also verify single-quote + space in rootfs path and stdin = null (empty IN_SRC/IN_HOST)
+        val quotedRootfs = File(tempDir, "o'neil chroot").apply {
+            mkdirs()
+            File(this, "bin").mkdirs()
+            File(this, "usr/bin").mkdirs()
+            File(this, "tmp").mkdirs()
+            File(this, "bin/bash").apply {
+                writeText("#!/bin/sh\nexec /bin/sh \"\$@\"\n")
+                setExecutable(true)
+            }
+            File(this, "usr/bin/env").apply {
+                writeText("#!/bin/sh\nfor a in \"\$@\"; do case \"\$a\" in -i|*=*) shift ;; *) break ;; esac; done\nexec \"\$@\"\n")
+                setExecutable(true)
+            }
+        }
+        val outerQuoted = UbuntuProotRuntime.buildTermuxChrootOuterScript(
+            command = "echo 'QUOTED_OK'",
+            env = emptyMap(),
+            stdin = null,
+            settings = chrootSettings.copy(prootRootfsPath = quotedRootfs.absolutePath)
+        )
+        val pbQuoted = ProcessBuilder("/bin/bash", "-lc", outerQuoted)
+            .redirectErrorStream(true)
+        pbQuoted.environment()["PATH"] = "${fakeBin.absolutePath}:${System.getenv("PATH")}"
+        pbQuoted.environment()["TMPDIR"] = fakeTmp.absolutePath
+        pbQuoted.environment()["HOME"] = tempDir.absolutePath
+        val procQuoted = pbQuoted.start()
+        val outQuoted = procQuoted.inputStream.bufferedReader().readText()
+        val codeQuoted = procQuoted.waitFor()
+        assertEquals("Quoted-path outer script failed:\n$outQuoted", 0, codeQuoted)
+        assertTrue(outQuoted, outQuoted.contains("CHROOT_ROOT:${quotedRootfs.canonicalPath}"))
+        assertTrue(outQuoted, outQuoted.contains("QUOTED_OK"))
+        assertFalse("Should not print rm error on empty IN_SRC", outQuoted.contains("cannot remove"))
+        assertTrue("Expected Termux temp files cleaned up after null stdin", fakeTmp.listFiles().orEmpty().isEmpty())
+        assertTrue("Expected chroot /tmp cleaned up after null stdin", File(quotedRootfs, "tmp").listFiles().orEmpty().isEmpty())
     }
 
     private fun localProfile(port: Int) = ProviderProfile(
@@ -1144,8 +1180,28 @@ class BorerHarnessTest {
                     runCatching {
                         server.accept().use { sock ->
                             val input = sock.getInputStream()
-                            val buf = ByteArray(8192)
-                            input.read(buf)
+                            val headerBuf = StringBuilder()
+                            var prev4 = 0
+                            while (true) {
+                                val b = input.read()
+                                if (b < 0) break
+                                headerBuf.append(b.toChar())
+                                prev4 = ((prev4 shl 8) or (b and 0xFF))
+                                if (prev4 == 0x0D0A0D0A) break
+                            }
+                            val headerText = headerBuf.toString()
+                            val contentLen = headerText.lineSequence()
+                                .firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
+                                ?.substringAfter(":")?.trim()?.toIntOrNull() ?: 0
+                            if (contentLen > 0) {
+                                val reqBody = ByteArray(contentLen)
+                                var read = 0
+                                while (read < contentLen) {
+                                    val n = input.read(reqBody, read, contentLen - read)
+                                    if (n <= 0) break
+                                    read += n
+                                }
+                            }
                             val bodyBytes = body.toByteArray(Charsets.UTF_8)
                             val resp = buildString {
                                 append("HTTP/1.1 $code OK\r\n")
@@ -1165,6 +1221,7 @@ class BorerHarnessTest {
             try {
                 block(port)
             } finally {
+                runCatching { server.close() }
                 worker.join(3000)
             }
         }

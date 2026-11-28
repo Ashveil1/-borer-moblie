@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import com.example.BorerApplication
 import com.example.data.AgentProfile
@@ -9,6 +10,7 @@ import com.example.data.ArtifactEntity
 import com.example.data.BorerSettings
 import com.example.data.EventLog
 import com.example.data.EventRecord
+import com.example.live.LiveUiState
 import com.example.data.ExperienceEntity
 import com.example.data.FileDiffItem
 import com.example.data.FindingEntity
@@ -141,6 +143,7 @@ class BorerViewModel(application: Application) : AndroidViewModel(application) {
     val mcpInstallingId: StateFlow<String?> get() = controller.mcpInstallingId
     val mcpInstallLog: StateFlow<String?> get() = controller.mcpInstallLog
     val console: StateFlow<ConsoleUiState> get() = controller.console
+    val liveState: StateFlow<LiveUiState> get() = controller.liveState
     val activeRunId: StateFlow<String> get() = controller.activeRunId
     val events: StateFlow<List<EventRecord>> get() = controller.events
     val httpLogs: StateFlow<List<HttpLogRecord>> get() = controller.httpLogs
@@ -159,7 +162,6 @@ class BorerViewModel(application: Application) : AndroidViewModel(application) {
     val allTargets: StateFlow<List<TargetHistoryEntity>> get() = controller.allTargets
 
     fun setRunMode(mode: RunMode) = controller.setRunMode(mode)
-    fun setAgentProfile(profile: AgentProfile) = controller.setAgentProfile(profile)
     fun setPersistentWakeLock(enabled: Boolean) = controller.setPersistentWakeLock(enabled)
 
     fun startNewSession(
@@ -171,6 +173,17 @@ class BorerViewModel(application: Application) : AndroidViewModel(application) {
     fun submitPrompt(rawInput: String) = controller.submitPrompt(rawInput)
     fun requestStop() = controller.requestStop()
     fun forceCancelTurn() = controller.forceCancelTurn()
+    fun startLiveCall() = controller.startLiveCall()
+    fun stopLiveCall() = controller.stopLiveCall()
+    fun disconnectLiveSession() = controller.disconnectLiveSession()
+    fun setLiveCallMinimized(minimized: Boolean) = controller.setLiveCallMinimized(minimized)
+    fun toggleLiveMicMute() = controller.toggleLiveMicMute()
+    fun toggleLiveSpeaker() = controller.toggleLiveSpeaker()
+    fun toggleLiveCamera(enable: Boolean? = null) = controller.toggleLiveCamera(enable)
+    fun switchLiveCameraLens() = controller.switchLiveCameraLens()
+    fun sendLiveCameraFrame(jpegBytes: ByteArray) = controller.sendLiveCameraFrame(jpegBytes)
+    fun startLiveScreenShare(resultCode: Int, data: Intent) = controller.startLiveScreenShare(resultCode, data)
+    fun stopLiveScreenShare() = controller.stopLiveScreenShare()
     fun toggleReasoningCollapsed(entryId: String) = controller.toggleReasoningCollapsed(entryId)
     fun resolveToolApproval(decision: ApprovalDecision) = controller.resolveToolApproval(decision)
     fun approvePlan(entryId: String, targetMode: RunMode) = controller.approvePlan(entryId, targetMode)

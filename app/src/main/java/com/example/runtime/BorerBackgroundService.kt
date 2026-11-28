@@ -39,6 +39,8 @@ data class BackgroundSessionSnapshot(
     val persistentWakeLock: Boolean = false,
     val busy: Boolean = false,
     val huntRunning: Boolean = false,
+    val liveCallActive: Boolean = false,
+    val liveMicActive: Boolean = false,
     val modeLabel: String = "Chat",
     val activeModel: String = "unconfigured",
     val turn: Int = 0,
@@ -46,7 +48,7 @@ data class BackgroundSessionSnapshot(
     val startedAtMs: Long = 0L
 ) {
     val shouldKeepServiceRunning: Boolean
-        get() = persistentWakeLock || (keepAliveEnabled && (busy || huntRunning))
+        get() = persistentWakeLock || liveCallActive || (keepAliveEnabled && (busy || huntRunning))
 }
 
 object BackgroundKeepAliveController {
@@ -64,8 +66,8 @@ object BackgroundKeepAliveController {
 
     fun updateSnapshot(context: Context, next: BackgroundSessionSnapshot) {
         val prev = _snapshot.value
-        val activeRun = next.busy || next.huntRunning
-        val prevRun = prev.busy || prev.huntRunning
+        val activeRun = next.busy || next.huntRunning || next.liveCallActive
+        val prevRun = prev.busy || prev.huntRunning || prev.liveCallActive
         val startedAt = when {
             !next.shouldKeepServiceRunning -> 0L
             prev.startedAtMs > 0L && (activeRun == prevRun || prev.shouldKeepServiceRunning) -> prev.startedAtMs
@@ -75,7 +77,8 @@ object BackgroundKeepAliveController {
         _snapshot.value = normalized
 
         val appCtx = context.applicationContext
-        if (normalized.shouldKeepServiceRunning && !_serviceRunning.value) {
+        val micTypeChanged = prev.liveMicActive != normalized.liveMicActive
+        if (normalized.shouldKeepServiceRunning && (!_serviceRunning.value || micTypeChanged)) {
             runCatching {
                 ContextCompat.startForegroundService(
                     appCtx,
@@ -220,8 +223,14 @@ class BorerBackgroundService : Service() {
     }
 
     private fun startForegroundWithType(notification: Notification): Boolean {
+        val snap = BackgroundKeepAliveController.snapshot.value
+        val hasMicPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (snap.liveMicActive && hasMicPerm) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            types
         } else {
             0
         }
@@ -270,9 +279,10 @@ class BorerBackgroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val isWorking = snap.busy || snap.huntRunning
+        val isWorking = snap.busy || snap.huntRunning || snap.liveCallActive
         val elapsedStr = if (snap.startedAtMs > 0L) formatElapsed(System.currentTimeMillis() - snap.startedAtMs) else "00:00"
         val title = when {
+            snap.liveCallActive -> "Borer · Gemini Live Call · ${snap.activeModel}"
             snap.huntRunning -> "Borer · Hunt · ${snap.activeModel}"
             snap.busy && snap.turn > 0 -> "Borer · ${snap.modeLabel} · Turn ${snap.turn}"
             snap.busy -> "Borer · ${snap.modeLabel} · Running"
@@ -280,6 +290,8 @@ class BorerBackgroundService : Service() {
             else -> "Borer · Background session"
         }
         val body = when {
+            snap.liveCallActive && !snap.activeToolLabel.isNullOrBlank() -> "${snap.activeToolLabel} · $elapsedStr"
+            snap.liveCallActive -> if (snap.liveMicActive) "Live voice active · $elapsedStr" else "Live session connected · $elapsedStr"
             isWorking && !snap.activeToolLabel.isNullOrBlank() -> "${snap.activeToolLabel} · $elapsedStr"
             isWorking -> "${snap.activeModel} · $elapsedStr"
             snap.persistentWakeLock -> "CPU & Wi-Fi kept awake · $elapsedStr"

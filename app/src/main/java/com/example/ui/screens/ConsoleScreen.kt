@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -49,12 +51,14 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -94,9 +98,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.AgentProfile
 import com.example.data.FileDiffItem
 import com.example.data.ShellBackend
+import com.example.live.LiveConnectionStatus
+import com.example.live.LiveUiState
 import com.example.runtime.BackgroundKeepAliveController
 import com.example.ui.ApprovalDecision
 import com.example.ui.BorerViewModel
@@ -122,6 +127,7 @@ fun ConsoleScreen(
 ) {
     val state by vm.console.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val liveState by vm.liveState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var inputText by remember { mutableStateOf("") }
@@ -130,12 +136,24 @@ fun ConsoleScreen(
     var sessionDiffs by remember { mutableStateOf<List<FileDiffItem>>(emptyList()) }
     var diffsLoading by remember { mutableStateOf(false) }
     var askedNotifPerm by remember { mutableStateOf(false) }
+    var micDeniedNote by remember { mutableStateOf<String?>(null) }
     var mentionSuggestions by remember { mutableStateOf<List<MentionSuggestion>>(emptyList()) }
     val listState = rememberLazyListState()
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            micDeniedNote = null
+            vm.startLiveCall()
+        } else {
+            micDeniedNote = "Microphone permission is required to start a Live voice call."
+        }
+    }
 
     val exportMdLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
@@ -201,6 +219,33 @@ fun ConsoleScreen(
         }
     }
 
+    fun launchLiveCallWithPermission() {
+        micDeniedNote = null
+        if (liveState.callPanelOpen) {
+            vm.setLiveCallMinimized(false)
+            return
+        }
+        if (!liveState.liveProviderAvailable) {
+            vm.startLiveCall()
+            return
+        }
+        ensureNotifPermissionPrompt()
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
+            vm.startLiveCall()
+        } else {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -211,10 +256,14 @@ fun ConsoleScreen(
     ) {
         MinimalChatTopBar(
             state = state,
+            liveState = liveState,
             showDivider = state.entries.isNotEmpty(),
             onOpenDrawer = onOpenDrawer,
             onOpenModelSheet = { showDetailsSheet = true },
             onOpenDiffSheet = { showDiffSheet = true },
+            onLiveBadgeClick = {
+                if (liveState.callPanelOpen) vm.setLiveCallMinimized(false) else showDetailsSheet = true
+            },
             onNewSession = { vm.startNewSession() }
         )
 
@@ -226,8 +275,6 @@ fun ConsoleScreen(
         ) {
             if (state.entries.isEmpty()) {
                 ChatEmptyState(
-                    activeProfile = state.agentProfile,
-                    onSelectProfile = vm::setAgentProfile,
                     modifier = Modifier
                         .widthIn(max = 620.dp)
                         .fillMaxSize()
@@ -282,6 +329,49 @@ fun ConsoleScreen(
             )
         }
 
+        if (micDeniedNote != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = micDeniedNote.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { micDeniedNote = null },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss microphone notice",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        if (liveState.callPanelOpen && liveState.callMinimized) {
+            LiveCallMiniBar(
+                liveState = liveState,
+                onExpand = { vm.setLiveCallMinimized(false) },
+                onToggleMicMute = vm::toggleLiveMicMute,
+                onHangUp = vm::stopLiveCall,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
+
         FloatingPillComposer(
             inputText = inputText,
             onInputChange = { inputText = it },
@@ -292,6 +382,8 @@ fun ConsoleScreen(
             subagentLabel = state.subagentActiveLabel,
             mode = state.mode,
             queuedCount = state.queuedPrompts.size,
+            liveCallActive = liveState.voiceModeActive,
+            liveConnected = liveState.connectionStatus == LiveConnectionStatus.CONNECTED,
             mentionSuggestions = mentionSuggestions,
             onSelectMention = { suggestion ->
                 val idx = inputText.lastIndexOf('@')
@@ -311,6 +403,7 @@ fun ConsoleScreen(
                     inputText = ""
                 }
             },
+            onStartLiveCall = ::launchLiveCallWithPermission,
             onSlashCommand = { cmd ->
                 inputText = ""
                 when (cmd) {
@@ -330,6 +423,27 @@ fun ConsoleScreen(
             onStop = vm::requestStop,
             onForceStop = vm::forceCancelTurn
         )
+    }
+
+        AnimatedVisibility(
+            visible = liveState.callPanelOpen && !liveState.callMinimized,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
+            LiveCallPanel(
+                liveState = liveState,
+                onMinimize = { vm.setLiveCallMinimized(true) },
+                onHangUp = vm::stopLiveCall,
+                onDisconnectWs = vm::disconnectLiveSession,
+                onToggleMicMute = vm::toggleLiveMicMute,
+                onToggleSpeaker = vm::toggleLiveSpeaker,
+                onToggleCamera = { vm.toggleLiveCamera() },
+                onSwitchCameraLens = vm::switchLiveCameraLens,
+                onCameraFrame = vm::sendLiveCameraFrame,
+                onStartScreenShare = vm::startLiveScreenShare,
+                onStopScreenShare = vm::stopLiveScreenShare
+            )
+        }
     }
 
     if (showDetailsSheet) {
@@ -355,6 +469,7 @@ fun ConsoleScreen(
             }
             SessionTelemetrySheet(
                 state = state,
+                liveState = liveState,
                 runtimeLabel = runtimeLabel,
                 backgroundKeepAlive = settings.backgroundKeepAlive,
                 persistentWakeLock = settings.persistentWakeLock,
@@ -366,8 +481,8 @@ fun ConsoleScreen(
                     }
                     vm.setPersistentWakeLock(enabled)
                 },
-                onProfileChange = vm::setAgentProfile,
                 onModeChange = vm::setRunMode,
+                onDisconnectLive = vm::disconnectLiveSession,
                 onOpenDiffs = {
                     showDetailsSheet = false
                     showDiffSheet = true
@@ -426,10 +541,12 @@ fun ConsoleScreen(
 @Composable
 private fun MinimalChatTopBar(
     state: ConsoleUiState,
+    liveState: LiveUiState,
     showDivider: Boolean,
     onOpenDrawer: (() -> Unit)?,
     onOpenModelSheet: () -> Unit,
     onOpenDiffSheet: () -> Unit,
+    onLiveBadgeClick: () -> Unit,
     onNewSession: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -493,10 +610,6 @@ private fun MinimalChatTopBar(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (state.agentProfile != AgentProfile.GENERAL) {
-                        Spacer(Modifier.width(7.dp))
-                        CleanStatusBadge(text = state.agentProfile.label, emphasizedBorder = true)
-                    }
                     when (state.mode) {
                         RunMode.AUTONOMOUS -> {
                             Spacer(Modifier.width(7.dp))
@@ -514,6 +627,20 @@ private fun MinimalChatTopBar(
                         contentDescription = "Session controls",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (liveState.connectionStatus == LiveConnectionStatus.CONNECTED ||
+                    liveState.connectionStatus == LiveConnectionStatus.CONNECTING
+                ) {
+                    Spacer(Modifier.width(6.dp))
+                    CleanStatusBadge(
+                        text = if (liveState.connectionStatus == LiveConnectionStatus.CONNECTING) "LIVE..." else "LIVE",
+                        inverted = liveState.connectionStatus == LiveConnectionStatus.CONNECTED,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onLiveBadgeClick)
+                            .testTag("top_bar_live_chip")
                     )
                 }
 
@@ -551,11 +678,8 @@ private fun MinimalChatTopBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatEmptyState(
-    activeProfile: AgentProfile,
-    onSelectProfile: (AgentProfile) -> Unit,
     modifier: Modifier = Modifier,
     onPromptSuggestion: (String) -> Unit,
     onOpenSessions: () -> Unit,
@@ -586,68 +710,32 @@ private fun ChatEmptyState(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "How can I help you today?",
+            text = "How can I help today?",
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(14.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AgentProfile.entries.forEach { profile ->
-                CleanFilterPill(
-                    label = profile.label,
-                    selected = profile == activeProfile,
-                    onClick = { onSelectProfile(profile) },
-                    modifier = Modifier.testTag("profile_chip_${profile.wire}")
-                )
-            }
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Your personal AI agent for daily tasks, research, writing, coding & automation",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 380.dp)
+        )
         Spacer(Modifier.height(22.dp))
-        val suggestions: List<Pair<String, () -> Unit>> = when (activeProfile) {
-            AgentProfile.GENERAL -> listOf(
-                "Explain, write, or brainstorm an idea" to {
-                    onPromptSuggestion("Help me brainstorm and structure: ")
-                },
-                "Search the web and summarize cleanly" to {
-                    onPromptSuggestion("Search the web and give me a concise summary about: ")
-                },
-                "Build, edit, or run code in workspace" to {
-                    onPromptSuggestion("Help me build and verify in workspace: ")
-                },
-                "Browse saved sessions & batch tasks" to onOpenSessions
-            )
-            AgentProfile.CODING -> listOf(
-                "Plan changes in the workspace" to {
-                    onPromptSuggestion("/plan Inspect the workspace and propose an implementation plan for: ")
-                },
-                "Debug, patch files, and run tests" to {
-                    onPromptSuggestion("Inspect the codebase, apply a clean fix, and verify with shell commands: ")
-                },
-                "Open Workspace, Memory & Skills" to onOpenLab,
-                "Resume a previous session" to onOpenSessions
-            )
-            AgentProfile.RESEARCH -> listOf(
-                "Deep research across multiple web sources" to {
-                    onPromptSuggestion("Search the web, read primary sources with web_fetch, and write a structured summary on: ")
-                },
-                "Fetch & extract a webpage or API" to {
-                    onPromptSuggestion("Fetch and summarize the key points from URL: ")
-                },
-                "Review Notes & saved Reports" to onOpenIntel,
-                "Resume a previous session" to onOpenSessions
-            )
-            AgentProfile.SECURITY -> listOf(
-                "Plan an authorized assessment" to {
-                    onPromptSuggestion("Help me plan an authorized security test for my app: ")
-                },
-                "Resume a previous session" to onOpenSessions,
-                "Open Workspace & Skills" to onOpenLab,
-                "Review Notes & Reports" to onOpenIntel
-            )
-        }
+        val suggestions: List<Pair<String, () -> Unit>> = listOf(
+            "Plan my day, checklist, or brainstorm ideas" to {
+                onPromptSuggestion("Help me plan and organize: ")
+            },
+            "Search the web & summarize live info" to {
+                onPromptSuggestion("Search the web and give me a clear summary about: ")
+            },
+            "Write, edit files, or automate tasks" to {
+                onPromptSuggestion("Help me build or automate: ")
+            },
+            "Open Notes, Tasks & Saved Chats" to onOpenIntel
+        )
         suggestions.forEach { (label, action) ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1165,18 +1253,17 @@ private fun ToolApprovalBanner(
 private val slashCommandItems = listOf(
     "/plan" to "Switch to Plan (read-only) mode",
     "/mode" to "Toggle Chat / Autonomous mode",
-    "/persona" to "Cycle General / Code / Research / Security",
     "/compact" to "Compact context window now",
     "/diff" to "Inspect workspace file diffs",
     "/undo" to "Revert last turn file edits",
-    "/export" to "Export session to Markdown",
+    "/export" to "Export chat to Markdown",
     "/status" to "Runtime & checkpoint status",
     "/usage" to "Context & token usage",
-    "/resume" to "Browse saved sessions",
-    "/models" to "Configure providers & /models",
+    "/resume" to "Browse saved chats & tasks",
+    "/models" to "Configure AI providers & models",
     "/mcp" to "Show or refresh connected MCP servers",
     "/help" to "Available commands",
-    "/clear" to "Clear current thread"
+    "/clear" to "Start a fresh chat"
 )
 
 @Composable
@@ -1190,9 +1277,12 @@ private fun FloatingPillComposer(
     subagentLabel: String?,
     mode: RunMode,
     queuedCount: Int,
+    liveCallActive: Boolean,
+    liveConnected: Boolean,
     mentionSuggestions: List<MentionSuggestion>,
     onSelectMention: (MentionSuggestion) -> Unit,
     onSend: () -> Unit,
+    onStartLiveCall: () -> Unit,
     onSlashCommand: (String) -> Unit,
     onModeToggle: () -> Unit,
     onPlanMode: () -> Unit,
@@ -1451,7 +1541,7 @@ private fun FloatingPillComposer(
             ) {
                 if (inputText.isEmpty()) {
                     Text(
-                        text = if (mode == RunMode.PLAN) "Describe task to plan (@file, /)" else "Ask anything (@file, /)",
+                        text = if (mode == RunMode.PLAN) "Describe what to plan (@file, /)" else "Message your assistant (@file, /)",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1471,7 +1561,47 @@ private fun FloatingPillComposer(
                 )
             }
 
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(2.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable(onClick = onStartLiveCall)
+                    .testTag("live_call_button")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                liveCallActive -> MaterialTheme.colorScheme.primary
+                                liveConnected -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                else -> MaterialTheme.colorScheme.surface
+                            }
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = when {
+                                liveCallActive -> MaterialTheme.colorScheme.primary
+                                liveConnected -> MaterialTheme.colorScheme.outlineVariant
+                                else -> MaterialTheme.colorScheme.outline
+                            },
+                            shape = CircleShape
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (liveCallActive) Icons.Rounded.GraphicEq else Icons.Rounded.Call,
+                        contentDescription = if (liveCallActive) "Open Live voice call" else "Start Live voice call",
+                        tint = if (liveCallActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
 
             if (busy && inputText.isBlank()) {
                 Box(
@@ -1538,12 +1668,13 @@ private fun FloatingPillComposer(
 @Composable
 private fun SessionTelemetrySheet(
     state: ConsoleUiState,
+    liveState: LiveUiState,
     runtimeLabel: String,
     backgroundKeepAlive: Boolean,
     persistentWakeLock: Boolean,
     onTogglePersistentWakeLock: (Boolean) -> Unit,
-    onProfileChange: (AgentProfile) -> Unit,
     onModeChange: (RunMode) -> Unit,
+    onDisconnectLive: () -> Unit,
     onOpenDiffs: () -> Unit,
     onCompactNow: () -> Unit,
     onExportMarkdown: () -> Unit,
@@ -1568,22 +1699,12 @@ private fun SessionTelemetrySheet(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Agent & Run Controls", style = MaterialTheme.typography.titleLarge)
+            Text("Assistant Controls", style = MaterialTheme.typography.titleLarge)
             CleanStatusBadge(
                 text = if (state.providerConfigured) "READY" else "NO PROVIDER",
                 inverted = state.providerConfigured
             )
         }
-
-        CleanSegmentedControl(
-            options = AgentProfile.entries.map { p ->
-                SegmentTab(p.label, "telemetry_profile_${p.wire}")
-            },
-            selectedIndex = AgentProfile.entries.indexOf(state.agentProfile).coerceAtLeast(0),
-            onSelect = { idx ->
-                AgentProfile.entries.getOrNull(idx)?.let(onProfileChange)
-            }
-        )
 
         CleanSegmentedControl(
             options = listOf(
@@ -1657,7 +1778,7 @@ private fun SessionTelemetrySheet(
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             KeyValueStatRow(
-                label = "Audit trail",
+                label = "Web & network",
                 value = "${state.requestsAllowed} req · ${state.hostsReached.size} hosts"
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1700,6 +1821,54 @@ private fun SessionTelemetrySheet(
                 onCheckedChange = onTogglePersistentWakeLock,
                 testTag = "telemetry_wakelock_switch"
             )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Gemini Live WebSocket",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (liveState.activeLiveModel.isNotBlank()) {
+                        Text(
+                            text = liveState.activeLiveModel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                CleanStatusBadge(
+                    text = when (liveState.connectionStatus) {
+                        LiveConnectionStatus.CONNECTED -> "Connected (persistent)"
+                        LiveConnectionStatus.CONNECTING -> "Connecting"
+                        LiveConnectionStatus.ERROR -> "Error"
+                        LiveConnectionStatus.DISCONNECTED -> "Disconnected"
+                    },
+                    inverted = liveState.connectionStatus == LiveConnectionStatus.CONNECTED
+                )
+            }
+        }
+
+        if (liveState.connectionStatus == LiveConnectionStatus.CONNECTED ||
+            liveState.connectionStatus == LiveConnectionStatus.CONNECTING
+        ) {
+            CleanOutlinedButton(
+                onClick = onDisconnectLive,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("telemetry_live_disconnect_button")
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Disconnect Live WebSocket", maxLines = 1)
+            }
         }
 
         Row(

@@ -1,8 +1,10 @@
 package com.example.session
 
 import android.content.Context
+import android.content.Intent
 import com.example.BorerApplication
 import com.example.data.AgentProfile
+import com.example.data.ApiKind
 import com.example.data.AppConfig
 import com.example.data.ArtifactEntity
 import com.example.data.ArtifactStore
@@ -29,11 +31,14 @@ import com.example.data.SessionEntity
 import com.example.data.SessionFiles
 import com.example.data.ShellBackend
 import com.example.data.defaultWhsearchMcpServer
+import com.example.live.LiveSessionCoordinator
+import com.example.live.LiveUiState
 import com.example.mcp.McpConnectionStatus
 import com.example.mcp.McpManager
 import com.example.mcp.McpServerState
 import com.example.provider.ChatMessage
 import com.example.provider.FallbackClient
+import com.example.provider.GeminiLiveCatalogClient
 import com.example.provider.ModelCatalogEntry
 import com.example.provider.OpenAICompatClient
 import com.example.provider.ToolCallRequest
@@ -49,6 +54,7 @@ import com.example.tools.BorerSkill
 import com.example.tools.Cvss31Calculator
 import com.example.tools.SkillStore
 import com.example.tools.ToolContext
+import com.example.tools.ToolExecutionResult
 import com.example.tools.ToolRegistry
 import com.example.tools.ToolResult
 import com.example.tools.applyPatchTool
@@ -237,6 +243,184 @@ class BorerSessionController(
     private val _mcpInstallLog = MutableStateFlow<String?>(null)
     val mcpInstallLog: StateFlow<String?> = _mcpInstallLog.asStateFlow()
 
+    private val liveCoordinator = LiveSessionCoordinator(
+        context = app,
+        scope = scope,
+        settingsProvider = { _settings.value },
+        systemPromptProvider = {
+            if (::toolCtx.isInitialized && ::toolRegistry.isInitialized && ::log.isInitialized) {
+                val cfg = _config.value
+                val liveProfile = cfg.providers.firstOrNull { it.api == ApiKind.GEMINI_LIVE } ?: cfg.providers.firstOrNull()
+                buildSystemPrompt(
+                    SessionDeps(
+                        profile = liveProfile,
+                        client = FallbackClient(cfg.providers, log),
+                        contextWindow = liveProfile?.contextWindow ?: 131_072,
+                        tools = toolRegistry,
+                        ctx = toolCtx,
+                        settingsProvider = { _settings.value },
+                        log = log,
+                        executionMode = { _console.value.mode.toExecutionMode() }
+                    )
+                )
+            } else {
+                "You are Borer, a capable Personal AI Agent."
+            }
+        },
+        toolsProvider = {
+            if (::toolRegistry.isInitialized) toolRegistry else buildToolRegistry(_skills.value, _settings.value)
+        },
+        toolContextProvider = { toolCtx },
+        historyProvider = { agentSession?.messages?.filter { it.role != "system" }.orEmpty() },
+        eventLogProvider = { if (::log.isInitialized) log else null },
+        onUpsertUserTranscript = { entryId, text ->
+            val assigned = entryId ?: UUID.randomUUID().toString()
+            _console.update { cur ->
+                val list = cur.entries.toMutableList()
+                val idx = if (entryId != null) list.indexOfLast { it.id == entryId && it is TranscriptEntry.User } else -1
+                if (idx >= 0) {
+                    list[idx] = TranscriptEntry.User(assigned, text)
+                } else {
+                    list.add(TranscriptEntry.User(assigned, text))
+                }
+                cur.copy(entries = list)
+            }
+            assigned
+        },
+        onUpsertAssistantTranscript = { entryId, text ->
+            val assigned = entryId ?: UUID.randomUUID().toString()
+            _console.update { cur ->
+                val list = cur.entries.toMutableList()
+                for (i in list.lastIndex downTo 0) {
+                    val item = list[i]
+                    if (item is TranscriptEntry.Reasoning && !item.collapsed) {
+                        list[i] = item.copy(collapsed = true)
+                    } else if (item is TranscriptEntry.User || item is TranscriptEntry.Reasoning) {
+                        break
+                    }
+                }
+                val idx = if (entryId != null) list.indexOfLast { it.id == entryId && it is TranscriptEntry.Assistant } else -1
+                if (idx >= 0) {
+                    list[idx] = TranscriptEntry.Assistant(assigned, text)
+                } else {
+                    list.add(TranscriptEntry.Assistant(assigned, text))
+                }
+                cur.copy(entries = list)
+            }
+            assigned
+        },
+        onAppendReasoningTranscript = { delta ->
+            if (delta.isNotEmpty()) {
+                _console.update { cur ->
+                    val list = cur.entries.toMutableList()
+                    val last = list.lastOrNull()
+                    if (last is TranscriptEntry.Reasoning && !last.collapsed) {
+                        list[list.lastIndex] = last.copy(text = last.text + delta)
+                    } else {
+                        list.add(TranscriptEntry.Reasoning(UUID.randomUUID().toString(), delta))
+                    }
+                    cur.copy(entries = list)
+                }
+            }
+        },
+        onToolStart = { call ->
+            appendEntry(
+                TranscriptEntry.ToolExec(
+                    id = UUID.randomUUID().toString(),
+                    callId = call.id,
+                    name = call.name,
+                    arguments = call.arguments,
+                    running = true
+                )
+            )
+            syncBackgroundKeepAlive()
+        },
+        onToolEnd = { call, ok, ms, preview ->
+            _console.update { cur ->
+                val list = cur.entries.toMutableList()
+                val idx = list.indexOfLast { it is TranscriptEntry.ToolExec && it.callId == call.id }
+                if (idx >= 0) {
+                    val existing = list[idx] as TranscriptEntry.ToolExec
+                    list[idx] = existing.copy(running = false, ok = ok, ms = ms, preview = preview)
+                } else {
+                    list.add(
+                        TranscriptEntry.ToolExec(
+                            id = UUID.randomUUID().toString(),
+                            callId = call.id,
+                            name = call.name,
+                            arguments = call.arguments,
+                            running = false,
+                            ok = ok,
+                            ms = ms,
+                            preview = preview
+                        )
+                    )
+                }
+                cur.copy(entries = list)
+            }
+            if (ok && call.name in setOf("write", "edit", "apply_patch")) {
+                scope.launch(Dispatchers.IO) { refreshCheckpointCounts() }
+            }
+            syncBackgroundKeepAlive()
+        },
+        onUsage = { usage ->
+            _console.update { cur ->
+                val merged = Usage(
+                    promptTokens = cur.totals.promptTokens + usage.promptTokens,
+                    completionTokens = cur.totals.completionTokens + usage.completionTokens,
+                    cachedTokens = cur.totals.cachedTokens + usage.cachedTokens,
+                    totalTokens = cur.totals.totalTokens + usage.totalTokens
+                )
+                cur.copy(
+                    contextTokens = if (usage.promptTokens > 0) usage.promptTokens else cur.contextTokens,
+                    totals = merged
+                )
+            }
+        },
+        onInfo = { text, isWarn -> appendInfo(text, isWarn) },
+        onRecordTurnHistory = { userText, assistantText, reasoningText, toolCalls, toolResults ->
+            val session = agentSession
+            if (session != null) {
+                if (!userText.isNullOrBlank()) {
+                    session.messages.add(ChatMessage(role = "user", content = userText))
+                }
+                if (toolCalls.isNotEmpty() || !assistantText.isNullOrBlank() || !reasoningText.isNullOrBlank()) {
+                    session.messages.add(
+                        ChatMessage(
+                            role = "assistant",
+                            content = assistantText,
+                            reasoning = reasoningText,
+                            toolCalls = toolCalls.takeIf { it.isNotEmpty() }
+                        )
+                    )
+                }
+                for ((call, res) in toolResults) {
+                    session.messages.add(
+                        ChatMessage(
+                            role = "tool",
+                            toolCallId = call.id,
+                            content = res.content
+                        )
+                    )
+                }
+                scope.launch(Dispatchers.IO) {
+                    if (::toolCtx.isInitialized) {
+                        runCatching {
+                            SessionFiles.saveMessages(toolCtx.runDir, session.messages.filter { it.role != "system" })
+                        }
+                    }
+                    persistSessionRecord(outcome = "live", summary = assistantText?.take(400), turnsDelta = 1)
+                }
+            }
+        },
+        onTurnFinished = {
+            scope.launch(Dispatchers.IO) { refreshCheckpointCounts() }
+            syncBackgroundKeepAlive()
+        },
+        onKeepAliveSync = { syncBackgroundKeepAlive() }
+    )
+    val liveState: StateFlow<LiveUiState> = liveCoordinator.state
+
     init {
         BackgroundKeepAliveController.onStopRun = {
             if (_huntRunning.value) stopHuntQueue() else forceCancelTurn()
@@ -250,6 +434,7 @@ class BorerSessionController(
         scope.launch(Dispatchers.IO) {
             runCatching { runDb.sessionDao().deleteEmptySessions() }
         }
+        liveCoordinator.refreshProviderAvailability(_config.value.providers)
         startNewSession()
         detectCatalogContextWindows()
         syncBackgroundKeepAlive()
@@ -276,6 +461,7 @@ class BorerSessionController(
             val summary = ToolSummaryFormatter.summarize(t.name, t.arguments)
             if (summary.isNotBlank()) "Running ${t.name} $summary" else "Running ${t.name}"
         }
+        val ls = liveCoordinator.state.value
         BackgroundKeepAliveController.updateSnapshot(
             context = app,
             next = BackgroundSessionSnapshot(
@@ -283,6 +469,8 @@ class BorerSessionController(
                 persistentWakeLock = s.persistentWakeLock,
                 busy = c.busy,
                 huntRunning = _huntRunning.value,
+                liveCallActive = ls.voiceModeActive,
+                liveMicActive = ls.voiceModeActive && !ls.micMuted,
                 modeLabel = when (c.mode) {
                     RunMode.PLAN -> "Plan"
                     RunMode.CHAT -> "Chat"
@@ -338,6 +526,32 @@ class BorerSessionController(
     fun setPersistentWakeLock(enabled: Boolean) {
         updateSettings { it.copy(persistentWakeLock = enabled) }
     }
+
+    fun startLiveCall() {
+        val liveProfile = _config.value.providers.firstOrNull { it.api == ApiKind.GEMINI_LIVE }
+        if (liveProfile == null) {
+            appendInfo(
+                "No Gemini Live provider configured. Open Settings -> Providers and add a Gemini Live profile first.",
+                isWarn = true
+            )
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            sessionInitJob?.join()
+            liveCoordinator.startVoiceCall(liveProfile)
+        }
+    }
+
+    fun stopLiveCall() = liveCoordinator.stopVoiceCall(keepWebSocketOpen = true)
+    fun disconnectLiveSession() = liveCoordinator.disconnect("Disconnected by user")
+    fun setLiveCallMinimized(minimized: Boolean) = liveCoordinator.setCallMinimized(minimized)
+    fun toggleLiveMicMute() = liveCoordinator.toggleMicMute()
+    fun toggleLiveSpeaker() = liveCoordinator.toggleSpeaker()
+    fun toggleLiveCamera(enable: Boolean? = null) = liveCoordinator.toggleCamera(enable)
+    fun switchLiveCameraLens() = liveCoordinator.switchCameraLens()
+    fun sendLiveCameraFrame(jpegBytes: ByteArray) = liveCoordinator.sendCameraFrame(jpegBytes)
+    fun startLiveScreenShare(resultCode: Int, data: Intent) = liveCoordinator.startScreenShare(resultCode, data)
+    fun stopLiveScreenShare() = liveCoordinator.stopScreenShare()
 
     fun startNewSession(
         runId: String = EventLog.newRunId(),
@@ -979,30 +1193,38 @@ class BorerSessionController(
                     return@launch
                 }
                 val enrichedText = withContext(Dispatchers.IO) { resolveMentionContext(text) }
-                val mode = _console.value.mode
-                val maxTurns = when (mode) {
-                    RunMode.AUTONOMOUS -> 400
-                    RunMode.PLAN -> 30
-                    RunMode.CHAT -> 60
+                val primaryProfile = _config.value.providers.firstOrNull()
+                if (primaryProfile?.api == ApiKind.GEMINI_LIVE) {
+                    liveCoordinator.sendTextTurn(primaryProfile, enrichedText)
+                    runOutcome = "done"
+                    runTurns = 1
+                } else {
+                    val mode = _console.value.mode
+                    val maxTurns = when (mode) {
+                        RunMode.AUTONOMOUS -> 400
+                        RunMode.PLAN -> 30
+                        RunMode.CHAT -> 60
+                    }
+                    val result = session.run(enrichedText, maxTurns = maxTurns)
+                    runOutcome = result.outcome
+                    runSummary = result.summary
+                    runTurns = result.turns
                 }
-                val result = session.run(enrichedText, maxTurns = maxTurns)
-                runOutcome = result.outcome
-                runSummary = result.summary
-                runTurns = result.turns
-                if (mode == RunMode.AUTONOMOUS && result.summary.isNotBlank()) {
-                    withContext(Dispatchers.IO) { SessionFiles.saveSummary(toolCtx.runDir, result.summary) }
-                    appendInfo("autonomous run finished (${result.outcome}) in ${result.turns} turns")
+                val mode = _console.value.mode
+                if (mode == RunMode.AUTONOMOUS && !runSummary.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) { SessionFiles.saveSummary(toolCtx.runDir, runSummary!!) }
+                    appendInfo("autonomous run finished (${runOutcome ?: "done"}) in $runTurns turns")
                     val findingList = withContext(Dispatchers.IO) { store.listFindings() }
                     val findingLines = findingList.joinToString("\n") { "- ${it.severity} ${it.asset} — ${it.title}" }
                     val title = if (findingList.isNotEmpty()) {
-                        "borer: ${result.outcome} — ${findingList.size} report(s)"
+                        "borer: ${runOutcome ?: "done"} — ${findingList.size} report(s)"
                     } else {
-                        "borer: ${result.outcome} (${result.turns} turns)"
+                        "borer: ${runOutcome ?: "done"} ($runTurns turns)"
                     }
                     NotifySender.send(
                         _config.value.notify,
                         title,
-                        listOf(result.summary.take(2500), "", "run: ${_console.value.runId}", findingLines).filter { it.isNotBlank() }.joinToString("\n")
+                        listOf(runSummary!!.take(2500), "", "run: ${_console.value.runId}", findingLines).filter { it.isNotBlank() }.joinToString("\n")
                     )
                 }
             } catch (_: CancellationException) {
@@ -1065,6 +1287,7 @@ class BorerSessionController(
 
     fun forceCancelTurn() {
         stopFlag = true
+        liveCoordinator.cancelActiveTurn()
         pendingApprovalDeferred?.complete(ApprovalDecision.Deny("Force stopped by operator"))
         pendingApprovalDeferred = null
         val job = activeRunJob
@@ -1583,7 +1806,13 @@ class BorerSessionController(
 
     suspend fun fetchProviderModels(profile: ProviderProfile): Result<List<ModelCatalogEntry>> =
         withContext(Dispatchers.IO) {
-            runCatching { OpenAICompatClient(profile).catalog() }
+            runCatching {
+                if (profile.api == ApiKind.GEMINI_LIVE) {
+                    GeminiLiveCatalogClient.catalog(profile)
+                } else {
+                    OpenAICompatClient(profile).catalog()
+                }
+            }
         }
 
     fun testProviderConnection(profile: ProviderProfile) {
@@ -1592,7 +1821,13 @@ class BorerSessionController(
         _providerTestResult.value = null
         scope.launch {
             val started = System.currentTimeMillis()
-            val res = runCatching { OpenAICompatClient(profile).catalog() }
+            val res = runCatching {
+                if (profile.api == ApiKind.GEMINI_LIVE) {
+                    GeminiLiveCatalogClient.catalog(profile)
+                } else {
+                    OpenAICompatClient(profile).catalog()
+                }
+            }
             val ms = System.currentTimeMillis() - started
             _providerTestResult.value = res.fold(
                 onSuccess = { models ->
@@ -1834,6 +2069,7 @@ class BorerSessionController(
             .putString("providers_json", cfgJson.encodeToString(list))
             .apply()
         _config.value = _config.value.copy(providers = list)
+        liveCoordinator.refreshProviderAvailability(list)
         applyConfigToIdleSession()
     }
 
@@ -1841,6 +2077,7 @@ class BorerSessionController(
         val cfg = _config.value
         val first = cfg.providers.firstOrNull()
         val window = cfg.providers.minOfOrNull { it.contextWindow } ?: 32_768
+        liveCoordinator.refreshProviderAvailability(cfg.providers)
         _console.update {
             it.copy(
                 providerConfigured = cfg.providers.isNotEmpty(),
