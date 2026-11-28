@@ -32,7 +32,8 @@ data class ShellExecResult(
 data class ProotDiagnostics(
     val arch: String,
     val termuxInstalled: Boolean,
-    val termuxPermissionGranted: Boolean
+    val termuxPermissionGranted: Boolean,
+    val suPath: String? = null
 )
 
 data class TermuxCommandResult(
@@ -83,9 +84,36 @@ object UbuntuProotRuntime {
 
     internal val pendingResults = ConcurrentHashMap<String, CompletableDeferred<TermuxCommandResult>>()
 
-    fun setupScript(distro: String = "ubuntu"): String {
+    fun setupScript(distro: String = "ubuntu", rootfsPath: String = ""): String {
         val safeDistro = sanitizeDistro(distro)
-        return "pkg update -y && pkg install -y proot-distro && proot-distro install $safeDistro && mkdir -p ~/.termux && (grep -qxF 'allow-external-apps=true' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties)"
+        val cleanRootfs = rootfsPath.trim()
+        val targetExpr = if (cleanRootfs.isNotBlank()) {
+            shellQuoteSingle(cleanRootfs)
+        } else {
+            "\"/data/local/chroot/$safeDistro\""
+        }
+        return buildString {
+            append("ROOTFS=$targetExpr; ")
+            append("mkdir -p ~/.termux && (grep -qxF 'allow-external-apps=true' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties); ")
+            append("pkg update -y && pkg install -y curl tar; ")
+            append("SU_BIN=\$(command -v su || ls /system/bin/su /system/xbin/su /sbin/su /data/adb/ksu/bin/su /data/adb/ap/bin/su 2>/dev/null | head -n1); ")
+            append("if [ -z \"\$SU_BIN\" ]; then SU_BIN=su; fi; ")
+            append("if \"\$SU_BIN\" -c \"[ -x '\$ROOTFS/bin/bash' ] || [ -x '\$ROOTFS/bin/sh' ]\" 2>/dev/null; then ")
+            append("echo \"[borer] Existing rootfs detected at \$ROOTFS\"; ")
+            append("else ")
+            append("ARCH=\$(uname -m); ")
+            append("case \"\$ARCH\" in aarch64|arm64) UARCH=arm64;; armv7*|armv8l) UARCH=armhf;; x86_64|amd64) UARCH=amd64;; *) echo \"Unsupported arch: \$ARCH\" >&2; exit 1;; esac; ")
+            append("BASE_URL='https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release'; ")
+            append("TAR_NAME=\$(curl -fsSL \"\$BASE_URL/\" | grep -oE \"ubuntu-base-24\\.04(\\.[0-9]+)?-base-\${UARCH}\\.tar\\.gz\" | sort -V | tail -n1); ")
+            append("if [ -z \"\$TAR_NAME\" ]; then echo '[borer] Failed to resolve Ubuntu base rootfs tarball.' >&2; exit 1; fi; ")
+            append("TAR_BIN=\$(command -v tar || echo tar); ")
+            append("TMP_TAR=\"\$HOME/.\${TAR_NAME}\"; ")
+            append("curl -fL \"\$BASE_URL/\$TAR_NAME\" -o \"\$TMP_TAR\" && ")
+            append("unset LD_PRELOAD LD_LIBRARY_PATH && ")
+            append("\"\$SU_BIN\" -c \"mkdir -p '\$ROOTFS' && '\$TAR_BIN' -xpf '\$TMP_TAR' -C '\$ROOTFS' --numeric-owner && mkdir -p '\$ROOTFS/proc' '\$ROOTFS/sys' '\$ROOTFS/dev' '\$ROOTFS/dev/pts' '\$ROOTFS/dev/shm' '\$ROOTFS/tmp' '\$ROOTFS/etc' && chmod 1777 '\$ROOTFS/tmp' '\$ROOTFS/dev/shm' && rm -f '\$ROOTFS/etc/resolv.conf' && printf 'nameserver 8.8.8.8\\nnameserver 1.1.1.1\\n' > '\$ROOTFS/etc/resolv.conf'\" && ")
+            append("rm -f \"\$TMP_TAR\"; ")
+            append("fi")
+        }
     }
 
     fun inspectEnvironment(context: Context, settings: BorerSettings): ProotDiagnostics {
@@ -93,10 +121,12 @@ object UbuntuProotRuntime {
         val termuxInstalled = isPackageInstalled(context, TERMUX_PACKAGE)
         val permGranted = ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) ==
             PackageManager.PERMISSION_GRANTED
+        val suBin = resolveSuBinary(settings)?.absolutePath
         return ProotDiagnostics(
             arch = arch,
             termuxInstalled = termuxInstalled,
-            termuxPermissionGranted = permGranted
+            termuxPermissionGranted = permGranted,
+            suPath = suBin
         )
     }
 
@@ -110,7 +140,8 @@ object UbuntuProotRuntime {
         settings: BorerSettings
     ): ShellExecResult = when (settings.shellBackend) {
         ShellBackend.ANDROID_SH -> execAndroidSh(command, cwd, env, timeoutMs, stdin)
-        ShellBackend.TERMUX_PROOT -> execTermuxProot(context, command, env, timeoutMs, stdin, settings.prootDistro)
+        ShellBackend.ROOT_SH -> execRootSh(context, command, cwd, env, timeoutMs, stdin, settings)
+        ShellBackend.TERMUX_PROOT -> execTermuxChroot(context, command, env, timeoutMs, stdin, settings)
     }
 
     fun buildProcessBuilder(
@@ -128,20 +159,30 @@ object UbuntuProotRuntime {
                 env.forEach { (k, v) -> pb.environment()[k] = v }
                 Result.success(pb)
             }
+            ShellBackend.ROOT_SH -> {
+                runCatching {
+                    val (pb, _) = createRootProcessBuilder(context, command, cwd, env, settings)
+                    pb
+                }
+            }
             ShellBackend.TERMUX_PROOT -> {
-                Result.failure(IllegalStateException("Termux proot-distro executes asynchronously via Termux RunCommandService"))
+                Result.failure(IllegalStateException("Termux chroot executes asynchronously via Termux RunCommandService"))
             }
         }
     }
 
-    fun launchTermuxUbuntuSetup(context: Context, distro: String = "ubuntu"): Result<Unit> {
+    fun launchTermuxUbuntuSetup(
+        context: Context,
+        distro: String = "ubuntu",
+        rootfsPath: String = ""
+    ): Result<Unit> {
         if (!isPackageInstalled(context, TERMUX_PACKAGE)) {
             return Result.failure(IllegalStateException("Termux ($TERMUX_PACKAGE) is not installed on this device."))
         }
         if (ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             return Result.failure(IllegalStateException("Termux RUN_COMMAND permission not granted."))
         }
-        val script = "${setupScript(distro)}; echo ''; echo '[borer] Ubuntu setup finished. You can return to Borer.'; exec bash"
+        val script = "${setupScript(distro, rootfsPath)}; echo ''; echo '[borer] Chroot setup finished. You can return to Borer.'; exec bash"
         return runCatching {
             val intent = Intent().apply {
                 setClassName(TERMUX_PACKAGE, TERMUX_SERVICE)
@@ -257,7 +298,7 @@ object UbuntuProotRuntime {
         }
     }
 
-    private suspend fun execDirectProot(
+    private suspend fun execRootSh(
         context: Context,
         command: String,
         cwd: File,
@@ -266,72 +307,267 @@ object UbuntuProotRuntime {
         stdin: String?,
         settings: BorerSettings
     ): ShellExecResult = withContext(Dispatchers.IO) {
-        val pbRes = buildProcessBuilder(context, command, cwd, env, settings)
-        val pb = pbRes.getOrElse { err ->
-            return@withContext ShellExecResult(
-                exitCode = null,
-                output = "[proot error] ${err.message}. Select Termux proot-distro or configure valid proot/rootfs paths in Settings -> Runtime."
-            )
-        }
+        var tmpScript: File? = null
         try {
+            val (pb, scriptFile) = createRootProcessBuilder(context, command, cwd, env, settings)
+            tmpScript = scriptFile
             runProcessWithTimeout(pb, timeoutMs, stdin)
         } catch (t: Throwable) {
-            ShellExecResult(exitCode = null, output = "[proot spawn error] ${t.message}")
+            val msg = t.message ?: t::class.simpleName.orEmpty()
+            ShellExecResult(
+                exitCode = null,
+                output = "[root su error] $msg. Ensure device is rooted (Magisk / KernelSU / APatch) and grant superuser permission to Borer, or set a custom su binary path in Settings -> Runtime."
+            )
+        } finally {
+            runCatching { tmpScript?.delete() }
         }
     }
 
-    private suspend fun execTermuxProot(
+    private fun createRootProcessBuilder(
+        context: Context,
+        command: String,
+        cwd: File,
+        env: Map<String, String>,
+        settings: BorerSettings
+    ): Pair<ProcessBuilder, File> {
+        val customPath = settings.suBinaryPath.trim().takeIf { it.isNotBlank() }
+        val suExec = customPath ?: resolveSuBinary(settings)?.absolutePath ?: "su"
+        val cacheDir = context.cacheDir.apply { mkdirs() }
+        val tmpScript = File.createTempFile("borer_root_", ".sh", cacheDir)
+        val scriptBody = buildString {
+            appendLine("cd ${shellQuoteSingle(cwd.absolutePath)} || exit 1")
+            env.forEach { (k, v) ->
+                val safeKey = k.replace(Regex("[^A-Za-z0-9_]"), "")
+                if (safeKey.isNotEmpty()) {
+                    appendLine("export $safeKey=${shellQuoteSingle(v)}")
+                }
+            }
+            appendLine(command)
+        }
+        tmpScript.writeText(scriptBody, Charsets.UTF_8)
+
+        val args = mutableListOf(suExec)
+        if (settings.suMountMaster) {
+            args.add("-mm")
+        }
+        val quotedPath = shellQuoteSingle(tmpScript.absolutePath)
+        args.add("-c")
+        args.add("sh $quotedPath; rc=\$?; rm -f $quotedPath; exit \$rc")
+
+        val safeHostDir = if (cwd.exists() && cwd.isDirectory) cwd else cacheDir
+        val pb = ProcessBuilder(args)
+            .directory(safeHostDir)
+            .redirectErrorStream(true)
+        env.forEach { (k, v) -> pb.environment()[k] = v }
+        return pb to tmpScript
+    }
+
+    fun resolveSuBinary(settings: BorerSettings): File? {
+        val custom = settings.suBinaryPath.trim()
+        if (custom.isNotEmpty()) {
+            val f = File(custom)
+            if (f.exists() && f.isFile) return f
+        }
+        val pathDirs = (System.getenv("PATH") ?: "")
+            .split(':')
+            .filter { it.isNotBlank() }
+            .map { File(it, "su") }
+        val known = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/debug_ramdisk/su",
+            "/su/bin/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su"
+        ).map { File(it) }
+        return (pathDirs + known).firstOrNull { it.exists() && it.isFile }
+    }
+
+    private fun shellQuoteSingle(value: String): String =
+        "'" + value.replace("'", "'\"'\"'") + "'"
+
+    internal fun buildTermuxChrootOuterScript(
+        command: String,
+        env: Map<String, String>,
+        stdin: String?,
+        settings: BorerSettings
+    ): String {
+        val safeDistro = sanitizeDistro(settings.prootDistro)
+        val customRootfs = settings.prootRootfsPath.trim()
+        val customSu = settings.suBinaryPath.trim()
+        val mmFlag = if (settings.suMountMaster) "-mm" else ""
+
+        val fullCmd = buildString {
+            appendLine("export HOME=/root")
+            appendLine("export TERM=dumb")
+            appendLine("export LANG=C.UTF-8")
+            appendLine("export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+            env.forEach { (k, v) ->
+                val safeKey = k.replace(Regex("[^A-Za-z0-9_]"), "")
+                if (safeKey.isNotEmpty()) {
+                    appendLine("export $safeKey=${shellQuoteSingle(v)}")
+                }
+            }
+            appendLine(command)
+        }
+
+        val cmdB64 = Base64.encodeToString(fullCmd.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val stdinB64 = stdin?.let { Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) }
+
+        val rootScript = buildString {
+            appendLine("#!/system/bin/sh")
+            appendLine("ROOTFS=\"\$1\"")
+            appendLine("CMD_SRC=\"\$2\"")
+            appendLine("IN_SRC=\"\$3\"")
+            appendLine("if [ -z \"\$ROOTFS\" ] || [ ! -d \"\$ROOTFS\" ]; then")
+            appendLine("  echo \"[borer chroot] Rootfs directory missing: \$ROOTFS\" >&2")
+            appendLine("  exit 127")
+            appendLine("fi")
+            appendLine("ROOTFS=\$(cd \"\$ROOTFS\" 2>/dev/null && pwd -P || printf '%s' \"\$ROOTFS\")")
+            appendLine("ROOTFS=\"\${ROOTFS%/}\"")
+            appendLine("CHROOT_BIN=\"\"")
+            appendLine("for C in chroot /system/bin/chroot /system/xbin/chroot /sbin/chroot /data/data/com.termux/files/usr/bin/chroot /data/data/com.termux/files/usr/bin/applets/chroot; do")
+            appendLine("  if command -v \"\$C\" >/dev/null 2>&1; then CHROOT_BIN=\$(command -v \"\$C\"); break; elif [ -x \"\$C\" ]; then CHROOT_BIN=\"\$C\"; break; fi")
+            appendLine("done")
+            appendLine("USE_BB=0")
+            appendLine("if [ -z \"\$CHROOT_BIN\" ]; then")
+            appendLine("  for B in busybox /system/bin/busybox /system/xbin/busybox /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/data/com.termux/files/usr/bin/busybox; do")
+            appendLine("    if command -v \"\$B\" >/dev/null 2>&1; then CHROOT_BIN=\$(command -v \"\$B\"); USE_BB=1; break; elif [ -x \"\$B\" ]; then CHROOT_BIN=\"\$B\"; USE_BB=1; break; fi")
+            appendLine("  done")
+            appendLine("fi")
+            appendLine("if [ -z \"\$CHROOT_BIN\" ]; then")
+            appendLine("  echo '[borer chroot] Neither chroot nor busybox found in root PATH.' >&2")
+            appendLine("  exit 127")
+            appendLine("fi")
+            appendLine("mkdir -p \"\$ROOTFS/proc\" \"\$ROOTFS/sys\" \"\$ROOTFS/dev\" \"\$ROOTFS/dev/pts\" \"\$ROOTFS/dev/shm\" \"\$ROOTFS/tmp\" \"\$ROOTFS/etc\" \"\$ROOTFS/mnt/sdcard\" 2>/dev/null || true")
+            appendLine("chmod 1777 \"\$ROOTFS/tmp\" \"\$ROOTFS/dev/shm\" 2>/dev/null || true")
+            appendLine("is_mounted() { grep -qsF \" \$1 \" /proc/mounts; }")
+            appendLine("is_mounted \"\$ROOTFS/proc\" || mount -t proc proc \"\$ROOTFS/proc\" 2>/dev/null || true")
+            appendLine("is_mounted \"\$ROOTFS/sys\" || mount -t sysfs sysfs \"\$ROOTFS/sys\" 2>/dev/null || true")
+            appendLine("is_mounted \"\$ROOTFS/dev\" || mount --bind /dev \"\$ROOTFS/dev\" 2>/dev/null || mount -o bind /dev \"\$ROOTFS/dev\" 2>/dev/null || true")
+            appendLine("is_mounted \"\$ROOTFS/dev/pts\" || mount -t devpts devpts -o gid=5,mode=620 \"\$ROOTFS/dev/pts\" 2>/dev/null || mount --bind /dev/pts \"\$ROOTFS/dev/pts\" 2>/dev/null || mount -o bind /dev/pts \"\$ROOTFS/dev/pts\" 2>/dev/null || true")
+            appendLine("is_mounted \"\$ROOTFS/dev/shm\" || mount -t tmpfs tmpfs -o size=256M \"\$ROOTFS/dev/shm\" 2>/dev/null || true")
+            appendLine("if [ -d /sdcard ]; then is_mounted \"\$ROOTFS/mnt/sdcard\" || mount --bind /sdcard \"\$ROOTFS/mnt/sdcard\" 2>/dev/null || mount -o bind /sdcard \"\$ROOTFS/mnt/sdcard\" 2>/dev/null || true; fi")
+            appendLine("if [ -L \"\$ROOTFS/etc/resolv.conf\" ] && [ ! -e \"\$ROOTFS/etc/resolv.conf\" ]; then rm -f \"\$ROOTFS/etc/resolv.conf\" 2>/dev/null || true; fi")
+            appendLine("if [ ! -s \"\$ROOTFS/etc/resolv.conf\" ] || ! grep -q 'nameserver' \"\$ROOTFS/etc/resolv.conf\" 2>/dev/null; then printf 'nameserver 8.8.8.8\\nnameserver 1.1.1.1\\n' > \"\$ROOTFS/etc/resolv.conf\" 2>/dev/null || true; fi")
+            appendLine("if [ ! -s \"\$ROOTFS/etc/hosts\" ]; then printf '127.0.0.1 localhost\\n::1 localhost\\n' > \"\$ROOTFS/etc/hosts\" 2>/dev/null || true; fi")
+            appendLine("CMD_IN=\"/tmp/.borer_cmd_\$\$.sh\"")
+            appendLine("CMD_HOST=\"\$ROOTFS\$CMD_IN\"")
+            appendLine("IN_HOST=\"\"")
+            appendLine("cleanup() { rm -f \"\$CMD_HOST\" \"\$IN_HOST\" 2>/dev/null || true; }")
+            appendLine("trap cleanup INT TERM")
+            appendLine("cat \"\$CMD_SRC\" > \"\$CMD_HOST\" || { echo '[borer chroot] Failed to write command into chroot /tmp' >&2; exit 1; }")
+            appendLine("chmod 700 \"\$CMD_HOST\" 2>/dev/null || true")
+            appendLine("if [ -n \"\$IN_SRC\" ] && [ -f \"\$IN_SRC\" ]; then")
+            appendLine("  IN_HOST=\"\$ROOTFS/tmp/.borer_in_\$\$.dat\"")
+            appendLine("  cat \"\$IN_SRC\" > \"\$IN_HOST\"")
+            appendLine("fi")
+            appendLine("ENV_BIN=/usr/bin/env")
+            appendLine("if [ ! -x \"\$ROOTFS/usr/bin/env\" ] && [ -x \"\$ROOTFS/bin/env\" ]; then ENV_BIN=/bin/env; fi")
+            appendLine("CHROOT_SH=/bin/sh")
+            appendLine("if [ -x \"\$ROOTFS/bin/bash\" ]; then CHROOT_SH=/bin/bash; elif [ -x \"\$ROOTFS/usr/bin/bash\" ]; then CHROOT_SH=/usr/bin/bash; fi")
+            appendLine("unset LD_PRELOAD LD_LIBRARY_PATH TMPDIR PREFIX")
+            appendLine("run_chroot() {")
+            appendLine("  if [ \"\$USE_BB\" = \"1\" ]; then")
+            appendLine("    if [ -x \"\$ROOTFS\$ENV_BIN\" ]; then")
+            appendLine("      \"\$CHROOT_BIN\" chroot \"\$ROOTFS\" \"\$ENV_BIN\" -i HOME=/root TERM=dumb PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \"\$CHROOT_SH\" \"\$CMD_IN\"")
+            appendLine("    else")
+            appendLine("      \"\$CHROOT_BIN\" chroot \"\$ROOTFS\" \"\$CHROOT_SH\" \"\$CMD_IN\"")
+            appendLine("    fi")
+            appendLine("  else")
+            appendLine("    if [ -x \"\$ROOTFS\$ENV_BIN\" ]; then")
+            appendLine("      \"\$CHROOT_BIN\" \"\$ROOTFS\" \"\$ENV_BIN\" -i HOME=/root TERM=dumb PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \"\$CHROOT_SH\" \"\$CMD_IN\"")
+            appendLine("    else")
+            appendLine("      \"\$CHROOT_BIN\" \"\$ROOTFS\" \"\$CHROOT_SH\" \"\$CMD_IN\"")
+            appendLine("    fi")
+            appendLine("  fi")
+            appendLine("}")
+            appendLine("if [ -n \"\$IN_HOST\" ] && [ -f \"\$IN_HOST\" ]; then")
+            appendLine("  run_chroot < \"\$IN_HOST\"")
+            appendLine("else")
+            appendLine("  run_chroot")
+            appendLine("fi")
+            appendLine("RC=\$?")
+            appendLine("cleanup")
+            appendLine("exit \$RC")
+        }
+        val rootB64 = Base64.encodeToString(rootScript.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+        return buildString {
+            append("TMP_BASE=\"\${TMPDIR:-/data/data/com.termux/files/usr/tmp}\"; ")
+            append("mkdir -p \"\$TMP_BASE\" 2>/dev/null || true; ")
+            append("if [ ! -d \"\$TMP_BASE\" ] || [ ! -w \"\$TMP_BASE\" ]; then TMP_BASE=\"\$HOME\"; fi; ")
+            append("WRAP=\$(mktemp \"\$TMP_BASE/.borer_su_XXXXXX.sh\"); ")
+            append("CMD_SRC=\$(mktemp \"\$TMP_BASE/.borer_cmd_XXXXXX.sh\"); ")
+            if (stdinB64 != null) {
+                append("IN_SRC=\$(mktemp \"\$TMP_BASE/.borer_in_XXXXXX.dat\"); ")
+            } else {
+                append("IN_SRC=''; ")
+            }
+            append("trap 'rm -f \"\$WRAP\" \"\$CMD_SRC\" \"\$IN_SRC\"' EXIT INT TERM; ")
+            append("printf '%s' '$rootB64' | base64 -d > \"\$WRAP\"; ")
+            append("printf '%s' '$cmdB64' | base64 -d > \"\$CMD_SRC\"; ")
+            if (stdinB64 != null) {
+                append("printf '%s' '$stdinB64' | base64 -d > \"\$IN_SRC\"; ")
+            }
+            append("chmod 700 \"\$WRAP\" \"\$CMD_SRC\" 2>/dev/null || true; ")
+            if (customSu.isNotBlank()) {
+                append("SU_BIN=${shellQuoteSingle(customSu)}; ")
+            } else {
+                append("SU_BIN=\$(command -v su || ls /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su /su/bin/su /data/adb/ksu/bin/su /data/adb/ap/bin/su 2>/dev/null | head -n1); ")
+                append("if [ -z \"\$SU_BIN\" ]; then SU_BIN=su; fi; ")
+            }
+            if (customRootfs.isNotBlank()) {
+                append("ROOTFS=${shellQuoteSingle(customRootfs)}; ")
+            } else {
+                append("ROOTFS=''; ")
+                append("for D in ")
+                append("\"/data/local/chroot/$safeDistro\" ")
+                append("\"/data/local/$safeDistro\" ")
+                append("\"/data/local/tmp/$safeDistro\" ")
+                append("\"/data/data/com.termux/files/home/$safeDistro\" ")
+                append("\"/data/data/com.termux/files/home/chroot/$safeDistro\" ")
+                append("\"/data/data/com.termux/files/usr/var/lib/proot-distro/installed-rootfs/$safeDistro\" ")
+                append("\"/data/local/nhsystem/$safeDistro\" ")
+                append("\"/data/local/nhsystem/kali-arm64\" ")
+                append("\"/data/local/chroot\"; do ")
+                append("if \"\$SU_BIN\" $mmFlag -c \"test -x '\$D/bin/sh' -o -x '\$D/bin/bash' -o -x '\$D/usr/bin/bash'\" 2>/dev/null; then ROOTFS=\"\$D\"; break; fi; ")
+                append("done; ")
+                append("if [ -z \"\$ROOTFS\" ]; then ")
+                append("echo '[borer chroot] No chroot rootfs found for \"$safeDistro\". Set Chroot rootfs path or tap Install in Settings -> Runtime.' >&2; exit 127; ")
+                append("fi; ")
+            }
+            append("q() { printf \"'%s'\" \"\$(printf '%s' \"\$1\" | sed \"s/'/'\\\\\\\\''/g\")\"; }; ")
+            append("HOST_SH=/system/bin/sh; if [ ! -x \"\$HOST_SH\" ]; then HOST_SH=/bin/sh; fi; ")
+            append("SU_CMD=\"\$HOST_SH \$(q \"\$WRAP\") \$(q \"\$ROOTFS\") \$(q \"\$CMD_SRC\") \$(q \"\$IN_SRC\")\"; ")
+            append("unset LD_PRELOAD LD_LIBRARY_PATH; ")
+            append("\"\$SU_BIN\" $mmFlag -c \"\$SU_CMD\"")
+        }
+    }
+
+    private suspend fun execTermuxChroot(
         context: Context,
         command: String,
         env: Map<String, String>,
         timeoutMs: Long,
         stdin: String?,
-        distro: String
+        settings: BorerSettings
     ): ShellExecResult = withContext(Dispatchers.IO) {
         if (!isPackageInstalled(context, TERMUX_PACKAGE)) {
             return@withContext ShellExecResult(
                 exitCode = null,
-                output = "[termux error] com.termux is not installed. Install Termux + proot-distro ubuntu or switch Shell Backend in Lab -> Config."
+                output = "[termux error] com.termux is not installed. Install Termux + Linux chroot rootfs or switch Shell Backend in Settings -> Runtime."
             )
         }
         if (ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             return@withContext ShellExecResult(
                 exitCode = null,
-                output = "[termux error] Missing permission com.termux.permission.RUN_COMMAND. Grant it in Lab -> Config."
+                output = "[termux error] Missing permission com.termux.permission.RUN_COMMAND. Grant it in Settings -> Runtime."
             )
         }
 
-        val safeDistro = sanitizeDistro(distro)
-        val cmdB64 = Base64.encodeToString(command.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val stdinB64 = stdin?.let { Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) }
-        val envPairs = env.entries.joinToString(" ") { (k, v) ->
-            val safeKey = k.replace(Regex("[^A-Za-z0-9_]"), "")
-            val valB64 = Base64.encodeToString(v.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            "$safeKey=\"\$(printf '%s' '$valB64' | base64 -d)\""
-        }
-
-        val innerUbuntuCmd = buildString {
-            append("TMPF=\$(mktemp /tmp/.borer_cmd_XXXXXX.sh); ")
-            append("trap 'rm -f \"\$TMPF\"' EXIT; ")
-            append("printf '%s' '$cmdB64' | base64 -d > \"\$TMPF\"; ")
-            if (stdinB64 != null) {
-                append("printf '%s' '$stdinB64' | base64 -d | /bin/bash \"\$TMPF\"")
-            } else {
-                append("/bin/bash \"\$TMPF\"")
-            }
-        }
-        val innerB64 = Base64.encodeToString(innerUbuntuCmd.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-
-        val outerScript = buildString {
-            append("if ! command -v proot-distro >/dev/null 2>&1; then ")
-            append("echo '[borer] proot-distro is not installed in Termux. Run: pkg install -y proot-distro && proot-distro install $safeDistro' >&2; ")
-            append("exit 127; ")
-            append("fi; ")
-            append("proot-distro login $safeDistro -- /usr/bin/env -i ")
-            append("HOME=/root TERM=dumb PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ")
-            if (envPairs.isNotBlank()) append("$envPairs ")
-            append("/bin/bash -lc \"\$(printf '%s' '$innerB64' | base64 -d)\"")
-        }
+        val outerScript = buildTermuxChrootOuterScript(command, env, stdin, settings)
 
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<TermuxCommandResult>()
@@ -385,7 +621,7 @@ object UbuntuProotRuntime {
 
             val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
             if (result == null) {
-                ShellExecResult(exitCode = null, output = "[timeout waiting for Termux proot-distro response after ${timeoutMs}ms]", timedOut = true)
+                ShellExecResult(exitCode = null, output = "[timeout waiting for Termux chroot response after ${timeoutMs}ms]", timedOut = true)
             } else {
                 val combined = buildString {
                     if (result.stdout.isNotBlank()) append(result.stdout)

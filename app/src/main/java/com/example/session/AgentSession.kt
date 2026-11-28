@@ -530,7 +530,8 @@ fun buildSystemPrompt(deps: SessionDeps): String {
     val s = deps.settings
     val runtimeHint = when (s.shellBackend) {
         com.example.data.ShellBackend.ANDROID_SH -> "Android sandbox; shell runs via /system/bin/sh"
-        com.example.data.ShellBackend.TERMUX_PROOT -> "Android Termux proot-distro ${s.prootDistro}; bash runs inside Ubuntu userland"
+        com.example.data.ShellBackend.ROOT_SH -> "Android Root shell via su${if (s.suMountMaster) " (-mm mount-master)" else ""}; commands execute with superuser privileges"
+        com.example.data.ShellBackend.TERMUX_PROOT -> "Android Termux chroot (${s.prootDistro}); commands run inside native Linux chroot rootfs via su"
     }
 
     val modeBlock = when (deps.executionMode()) {

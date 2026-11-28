@@ -350,7 +350,8 @@ fun ConsoleScreen(
         ) {
             val runtimeLabel = when (settings.shellBackend) {
                 ShellBackend.ANDROID_SH -> "/system/bin/sh"
-                ShellBackend.TERMUX_PROOT -> "Termux proot-distro (${settings.prootDistro})"
+                ShellBackend.ROOT_SH -> "Android Root (su)"
+                ShellBackend.TERMUX_PROOT -> "Termux chroot (${settings.prootDistro})"
             }
             SessionTelemetrySheet(
                 state = state,

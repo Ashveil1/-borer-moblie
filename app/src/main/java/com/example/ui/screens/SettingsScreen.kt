@@ -919,7 +919,7 @@ private fun RuntimeSettingsPane(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         vm.refreshProotDiagnostics()
-        setupNotice = if (granted) "Termux RUN_COMMAND permission granted." else "Permission denied. Grant it in Android App Info or use Direct proot."
+        setupNotice = if (granted) "Termux RUN_COMMAND permission granted." else "Permission denied. Grant it in Android App Info or switch to Android sh / Root (su)."
     }
 
     LazyColumn(
@@ -1027,22 +1027,25 @@ private fun RuntimeSettingsPane(
                         },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh proot diagnostics", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh runtime diagnostics", modifier = Modifier.size(18.dp))
                     }
                 }
             )
             CleanSegmentedControl(
                 options = listOf(
                     SegmentTab("Android sh", "shell_backend_android"),
-                    SegmentTab("Termux Ubuntu", "shell_backend_termux")
+                    SegmentTab("Root (su)", "shell_backend_root"),
+                    SegmentTab("Termux chroot", "shell_backend_termux")
                 ),
                 selectedIndex = when (settings.shellBackend) {
                     ShellBackend.ANDROID_SH -> 0
-                    ShellBackend.TERMUX_PROOT -> 1
+                    ShellBackend.ROOT_SH -> 1
+                    ShellBackend.TERMUX_PROOT -> 2
                 },
                 onSelect = { idx ->
                     when (idx) {
                         0 -> vm.updateSettings { it.copy(shellBackend = ShellBackend.ANDROID_SH) }
+                        1 -> vm.updateSettings { it.copy(shellBackend = ShellBackend.ROOT_SH) }
                         else -> {
                             vm.updateSettings { it.copy(shellBackend = ShellBackend.TERMUX_PROOT) }
                             if (diag.termuxInstalled && !diag.termuxPermissionGranted) {
@@ -1060,6 +1063,12 @@ private fun RuntimeSettingsPane(
                 KeyValueStatRow(label = "Device ABI", value = diag.arch)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 KeyValueStatRow(
+                    label = "Root (su)",
+                    value = diag.suPath ?: "Not visible (will probe 'su')",
+                    valueColor = if (diag.suPath != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                KeyValueStatRow(
                     label = "Termux app",
                     value = if (diag.termuxInstalled) "Installed" else "Not found",
                     valueColor = if (diag.termuxInstalled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1073,11 +1082,89 @@ private fun RuntimeSettingsPane(
             }
         }
 
-        if (settings.shellBackend != ShellBackend.ANDROID_SH) {
+        if (settings.shellBackend == ShellBackend.ROOT_SH) {
             item {
-                SectionHeader(title = "Ubuntu (proot-distro) Configuration")
+                SectionHeader(title = "Android Root (su) Configuration")
+                GroupedListCard {
+                    GroupedSwitchRow(
+                        title = "Mount Master (-mm)",
+                        subtitle = "Run inside global mount namespace for Magisk / KernelSU / APatch",
+                        checked = settings.suMountMaster,
+                        onCheckedChange = { enabled ->
+                            vm.updateSettings { it.copy(suMountMaster = enabled) }
+                        },
+                        testTag = "switch_su_mount_master"
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 HairlineCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Direct su shell runs natively via ProcessBuilder (full stdio pipes, no Termux IPC cap, supports Magisk / KernelSU / APatch).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        CleanOutlinedTextField(
+                            value = settings.suBinaryPath,
+                            onValueChange = { v -> vm.updateSettings { it.copy(suBinaryPath = v) } },
+                            label = "Custom su path (blank = auto / probe 'su')",
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("su_binary_input")
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CleanPrimaryButton(
+                                onClick = { vm.testProotUbuntu() },
+                                enabled = !prootTesting,
+                                modifier = Modifier.testTag("test_root_button")
+                            ) {
+                                if (prootTesting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Test root shell", modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Test Root (id)")
+                                }
+                            }
+                        }
+                        prootTestOut?.let { out ->
+                            SelectionContainer {
+                                Text(
+                                    text = out,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                        .padding(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (settings.shellBackend == ShellBackend.TERMUX_PROOT) {
+            item {
+                SectionHeader(title = "Termux chroot Configuration")
+                HairlineCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Runs native Linux chroot via Termux + su (no proot overhead); auto-mounts /proc, /sys, /dev, /dev/pts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         CleanOutlinedTextField(
                             value = settings.prootDistro,
                             onValueChange = { v -> vm.updateSettings { it.copy(prootDistro = v) } },
@@ -1085,6 +1172,16 @@ private fun RuntimeSettingsPane(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             modifier = Modifier.fillMaxWidth()
+                        )
+                        CleanOutlinedTextField(
+                            value = settings.prootRootfsPath,
+                            onValueChange = { v -> vm.updateSettings { it.copy(prootRootfsPath = v) } },
+                            label = "Chroot rootfs path (blank = auto-detect /data/local/chroot/...)",
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chroot_rootfs_input")
                         )
 
                         FlowRow(
@@ -1101,17 +1198,17 @@ private fun RuntimeSettingsPane(
                             CleanOutlinedButton(
                                 onClick = {
                                     val err = vm.launchTermuxUbuntuSetup()
-                                    setupNotice = err ?: "Opened Termux to install proot-distro ${settings.prootDistro} and enable external apps."
+                                    setupNotice = err ?: "Opened Termux to install ${settings.prootDistro} chroot rootfs and enable external apps."
                                 }
                             ) {
                                 Text("Install in Termux")
                             }
                             CleanOutlinedButton(
                                 onClick = {
-                                    val cmd = UbuntuProotRuntime.setupScript(settings.prootDistro)
+                                    val cmd = UbuntuProotRuntime.setupScript(settings.prootDistro, settings.prootRootfsPath)
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("proot-distro setup", cmd))
-                                    setupNotice = "Copied Termux setup command to clipboard."
+                                    cm.setPrimaryClip(ClipData.newPlainText("chroot setup", cmd))
+                                    setupNotice = "Copied Termux chroot setup command to clipboard."
                                     onFeedback("Copied setup command")
                                 }
                             ) {
@@ -1131,9 +1228,9 @@ private fun RuntimeSettingsPane(
                                         color = MaterialTheme.colorScheme.onPrimary
                                     )
                                 } else {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Test Ubuntu runtime", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Test Termux chroot", modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Test Ubuntu")
+                                    Text("Test chroot")
                                 }
                             }
                         }
@@ -1318,7 +1415,7 @@ private fun AgentSettingsPane(
             GroupedListCard {
                 GroupedSwitchRow(
                     title = "Shell & Background Jobs",
-                    subtitle = "bash, job (proot Ubuntu / Android sh)",
+                    subtitle = "bash, job (Android sh / Root su / Termux chroot)",
                     checked = settings.toolsets.shell,
                     onCheckedChange = { v ->
                         vm.updateSettings { it.copy(toolsets = it.toolsets.copy(shell = v)) }

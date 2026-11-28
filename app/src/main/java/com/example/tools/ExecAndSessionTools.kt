@@ -27,7 +27,7 @@ private const val MAX_INLINE_LOG = 512 * 1024
 val bashTool = object : Tool {
     override val name = "bash"
     override val description =
-        "Run a shell command in the configured runtime (/system/bin/sh or proot-distro ubuntu). stdout and stderr are captured together; oversized output is stored as an artifact."
+        "Run a shell command in the configured runtime (/system/bin/sh, Android Root su, or Termux chroot ubuntu). stdout and stderr are captured together; oversized output is stored as an artifact."
     override val parameters: JsonObject = schemaObject(
         properties = mapOf(
             "command" to schemaProp("string"),

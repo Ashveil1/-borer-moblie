@@ -1489,7 +1489,8 @@ class BorerSessionController(
     }
 
     fun launchTermuxUbuntuSetup(): String? {
-        val res = UbuntuProotRuntime.launchTermuxUbuntuSetup(app, _settings.value.prootDistro)
+        val s = _settings.value
+        val res = UbuntuProotRuntime.launchTermuxUbuntuSetup(app, s.prootDistro, s.prootRootfsPath)
         return res.exceptionOrNull()?.message
     }
 
@@ -1498,14 +1499,20 @@ class BorerSessionController(
         _prootTesting.value = true
         _prootTestOutput.value = null
         scope.launch {
+            val s = _settings.value
+            val probeCmd = when (s.shellBackend) {
+                ShellBackend.ROOT_SH -> "id && whoami && uname -a && (getenforce 2>/dev/null || true)"
+                ShellBackend.ANDROID_SH -> "id && uname -a"
+                ShellBackend.TERMUX_PROOT -> "id && uname -a && ([ -r /etc/os-release ] && grep -E '^(PRETTY_NAME|VERSION)=' /etc/os-release || true)"
+            }
             val res = UbuntuProotRuntime.exec(
                 context = app,
-                command = "uname -a && ([ -r /etc/os-release ] && grep -E '^(PRETTY_NAME|VERSION)=' /etc/os-release || true)",
+                command = probeCmd,
                 cwd = workspaceDir,
                 env = emptyMap(),
                 timeoutMs = 25_000L,
                 stdin = null,
-                settings = _settings.value
+                settings = s
             )
             val prefix = "exit=${res.exitCode ?: "null"}${if (res.timedOut) " (timeout)" else ""}"
             _prootTestOutput.value = "$prefix\n${res.output.ifBlank { "(no output)" }}"
@@ -1646,7 +1653,16 @@ class BorerSessionController(
         savePersistedSettings(next)
         refreshProotDiagnostics()
         syncBackgroundKeepAlive()
-        if (prev.toolsets != next.toolsets || prev.agentsMdEnabled != next.agentsMdEnabled || prev.agentProfile != next.agentProfile) {
+        if (
+            prev.toolsets != next.toolsets ||
+            prev.agentsMdEnabled != next.agentsMdEnabled ||
+            prev.agentProfile != next.agentProfile ||
+            prev.shellBackend != next.shellBackend ||
+            prev.suBinaryPath != next.suBinaryPath ||
+            prev.suMountMaster != next.suMountMaster ||
+            prev.prootDistro != next.prootDistro ||
+            prev.prootRootfsPath != next.prootRootfsPath
+        ) {
             _console.update { it.copy(agentProfile = next.agentProfile) }
             applyConfigToIdleSession()
         }
@@ -1915,6 +1931,8 @@ class BorerSessionController(
             showReasoning = prefs.getBoolean("showReasoning", true),
             strictContext = prefs.getBoolean("strictContext", false),
             shellBackend = ShellBackend.fromWire(prefs.getString("shellBackend", ShellBackend.ANDROID_SH.wire)),
+            suBinaryPath = prefs.getString("suBinaryPath", "") ?: "",
+            suMountMaster = prefs.getBoolean("suMountMaster", false),
             prootDistro = prefs.getString("prootDistro", "ubuntu") ?: "ubuntu",
             prootBinaryPath = prefs.getString("prootBinaryPath", "") ?: "",
             prootRootfsPath = prefs.getString("prootRootfsPath", "") ?: "",
@@ -1933,6 +1951,8 @@ class BorerSessionController(
             .putBoolean("showReasoning", s.showReasoning)
             .putBoolean("strictContext", s.strictContext)
             .putString("shellBackend", s.shellBackend.wire)
+            .putString("suBinaryPath", s.suBinaryPath)
+            .putBoolean("suMountMaster", s.suMountMaster)
             .putString("prootDistro", s.prootDistro)
             .putString("prootBinaryPath", s.prootBinaryPath)
             .putString("prootRootfsPath", s.prootRootfsPath)

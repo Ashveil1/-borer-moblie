@@ -15,9 +15,11 @@ import com.example.data.McpTransport
 import com.example.data.ProviderProfile
 import com.example.data.RunDatabase
 import com.example.data.RunStore
+import com.example.data.ShellBackend
 import com.example.data.defaultWhsearchMcpServer
 import com.example.mcp.McpConnectionStatus
 import com.example.mcp.McpManager
+import com.example.runtime.UbuntuProotRuntime
 import com.example.provider.ChatMessage
 import com.example.provider.CompletionRequest
 import com.example.provider.FallbackClient
@@ -727,6 +729,196 @@ class BorerHarnessTest {
                 manager.closeAll()
             }
         }
+    }
+
+    @Test
+    fun rootShellBackend_wiresMountMasterEnvCwdStdin_andCleansTempScript() = runBlocking(Dispatchers.IO) {
+        val app = ApplicationProvider.getApplicationContext<BorerApplication>()
+        assertEquals(ShellBackend.ROOT_SH, ShellBackend.fromWire("root_sh"))
+
+        val runDir = File(tempDir, "run-root").apply { mkdirs() }
+        val workDir = File(tempDir, "work-root").apply { mkdirs() }
+        val ctx = makeToolContext(runDir, workDir)
+
+        val rootSettings = BorerSettings(
+            shellBackend = ShellBackend.ROOT_SH,
+            suMountMaster = true
+        )
+        val prompt = buildSystemPrompt(
+            SessionDeps(
+                profile = null,
+                client = FallbackClient(emptyList()),
+                contextWindow = 32_768,
+                tools = ToolRegistry(metaTools),
+                ctx = ctx,
+                settingsProvider = { rootSettings },
+                log = ctx.log
+            )
+        )
+        assertTrue(prompt.contains("Android Root shell via su"))
+        assertTrue(prompt.contains("-mm"))
+
+        val mockSu = File(tempDir, "mock-su.sh").apply {
+            writeText(
+                """
+                #!/bin/sh
+                echo "ARGS:$*"
+                while [ ${'$'}# -gt 0 ]; do
+                  case "${'$'}1" in
+                    -mm) shift ;;
+                    -c) shift; eval "${'$'}1"; exit ${'$'}? ;;
+                    *) shift ;;
+                  esac
+                done
+                exit 1
+                """.trimIndent() + "\n"
+            )
+            setExecutable(true)
+        }
+
+        val effectiveSettings = rootSettings.copy(suBinaryPath = mockSu.absolutePath)
+        assertEquals(mockSu.absolutePath, UbuntuProotRuntime.resolveSuBinary(effectiveSettings)?.absolutePath)
+
+        val res = UbuntuProotRuntime.exec(
+            context = app,
+            command = "pwd && echo ENV:\$FOO_BAR && cat",
+            cwd = workDir,
+            env = mapOf("FOO_BAR" to "hello root"),
+            timeoutMs = 10_000L,
+            stdin = "stdin-payload",
+            settings = effectiveSettings
+        )
+
+        assertEquals(res.output, 0, res.exitCode)
+        assertTrue(res.output, res.output.contains("ARGS:-mm -c"))
+        assertTrue(res.output, res.output.contains(workDir.canonicalPath))
+        assertTrue(res.output, res.output.contains("ENV:hello root"))
+        assertTrue(res.output, res.output.contains("stdin-payload"))
+
+        val leftovers = app.cacheDir.listFiles { _, name -> name.startsWith("borer_root_") }?.toList().orEmpty()
+        assertTrue("Expected root wrapper scripts to be cleaned up", leftovers.isEmpty())
+    }
+
+    @Test
+    fun termuxChrootBackend_usesChrootSetupAndPrompt_withoutProot() = runBlocking(Dispatchers.IO) {
+        assertEquals(ShellBackend.TERMUX_PROOT, ShellBackend.fromWire("termux_chroot"))
+        assertEquals(ShellBackend.TERMUX_PROOT, ShellBackend.fromWire("termux_proot"))
+        assertEquals("Termux chroot", ShellBackend.TERMUX_PROOT.label)
+
+        val defaultSetup = UbuntuProotRuntime.setupScript("ubuntu")
+        assertFalse("Setup script should not require proot-distro", defaultSetup.contains("proot-distro"))
+        assertTrue(defaultSetup.contains("/data/local/chroot/ubuntu"))
+        assertTrue(defaultSetup.contains("ubuntu-base"))
+        assertTrue(defaultSetup.contains("allow-external-apps=true"))
+
+        val customSetup = UbuntuProotRuntime.setupScript("ubuntu", "/data/local/my-ubuntu")
+        assertTrue(customSetup.contains("'/data/local/my-ubuntu'"))
+
+        val runDir = File(tempDir, "run-chroot").apply { mkdirs() }
+        val workDir = File(tempDir, "work-chroot").apply { mkdirs() }
+        val ctx = makeToolContext(runDir, workDir)
+        val prompt = buildSystemPrompt(
+            SessionDeps(
+                profile = null,
+                client = FallbackClient(emptyList()),
+                contextWindow = 32_768,
+                tools = ToolRegistry(metaTools),
+                ctx = ctx,
+                settingsProvider = { BorerSettings(shellBackend = ShellBackend.TERMUX_PROOT, prootDistro = "ubuntu") },
+                log = ctx.log
+            )
+        )
+        assertTrue(prompt.contains("Android Termux chroot (ubuntu)"))
+        assertFalse(prompt.contains("proot-distro"))
+
+        // Execute the generated outerScript under real bash + sh with mock su & mock chroot
+        val fakeBin = File(tempDir, "fake-bin").apply { mkdirs() }
+        val fakeTmp = File(tempDir, "termux-tmp").apply { mkdirs() }
+        val fakeRootfs = File(tempDir, "fake-rootfs").apply {
+            mkdirs()
+            File(this, "bin").mkdirs()
+            File(this, "usr/bin").mkdirs()
+            File(this, "tmp").mkdirs()
+            File(this, "bin/bash").apply {
+                writeText("#!/bin/sh\nexec /bin/sh \"\$@\"\n")
+                setExecutable(true)
+            }
+            File(this, "usr/bin/env").apply {
+                writeText("#!/bin/sh\nfor a in \"\$@\"; do case \"\$a\" in -i|*=*) shift ;; *) break ;; esac; done\nexec \"\$@\"\n")
+                setExecutable(true)
+            }
+        }
+        val mockSu = File(fakeBin, "su").apply {
+            writeText(
+                """
+                #!/bin/sh
+                while [ ${'$'}# -gt 0 ]; do
+                  case "${'$'}1" in
+                    -mm) shift ;;
+                    -c) shift; exec /bin/sh -c "${'$'}1" ;;
+                    *) shift ;;
+                  esac
+                done
+                """.trimIndent() + "\n"
+            )
+            setExecutable(true)
+        }
+        File(fakeBin, "chroot").apply {
+            writeText(
+                """
+                #!/bin/sh
+                ROOT="${'$'}1"; shift
+                ENV_BIN="${'$'}1"; shift
+                echo "CHROOT_ROOT:${'$'}ROOT"
+                while [ ${'$'}# -gt 0 ]; do
+                  case "${'$'}1" in
+                    -i|*=*) shift ;;
+                    *) break ;;
+                  esac
+                done
+                SH_REL="${'$'}1"; shift
+                CMD_REL="${'$'}1"; shift
+                exec "${'$'}ROOT${'$'}SH_REL" "${'$'}ROOT${'$'}CMD_REL"
+                """.trimIndent() + "\n"
+            )
+            setExecutable(true)
+        }
+
+        val chrootSettings = BorerSettings(
+            shellBackend = ShellBackend.TERMUX_PROOT,
+            prootDistro = "ubuntu",
+            prootRootfsPath = fakeRootfs.absolutePath,
+            suBinaryPath = mockSu.absolutePath,
+            suMountMaster = true
+        )
+        val trickyCommand = """
+            echo "BRACES:{a,b} 'single' \"double\""
+            echo "VAR:${'$'}CUSTOM_VAR"
+            cat
+        """.trimIndent()
+        val outerScript = UbuntuProotRuntime.buildTermuxChrootOuterScript(
+            command = trickyCommand,
+            env = mapOf("CUSTOM_VAR" to "ok {chroot}"),
+            stdin = "hello-chroot-stdin",
+            settings = chrootSettings
+        )
+
+        val pb = ProcessBuilder("/bin/bash", "-lc", outerScript)
+            .redirectErrorStream(true)
+        pb.environment()["PATH"] = "${fakeBin.absolutePath}:${System.getenv("PATH")}"
+        pb.environment()["TMPDIR"] = fakeTmp.absolutePath
+        pb.environment()["HOME"] = tempDir.absolutePath
+        val proc = pb.start()
+        val out = proc.inputStream.bufferedReader().readText()
+        val code = proc.waitFor()
+
+        assertEquals("Outer script failed:\n$out", 0, code)
+        assertTrue(out, out.contains("CHROOT_ROOT:${fakeRootfs.canonicalPath}"))
+        assertTrue(out, out.contains("BRACES:{a,b} 'single' \"double\""))
+        assertTrue(out, out.contains("VAR:ok {chroot}"))
+        assertTrue(out, out.contains("hello-chroot-stdin"))
+        assertTrue("Expected Termux temp files cleaned up", fakeTmp.listFiles().orEmpty().isEmpty())
+        assertTrue("Expected chroot /tmp cleaned up", File(fakeRootfs, "tmp").listFiles().orEmpty().isEmpty())
     }
 
     private fun localProfile(port: Int) = ProviderProfile(

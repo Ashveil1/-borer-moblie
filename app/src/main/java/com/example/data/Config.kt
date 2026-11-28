@@ -38,11 +38,14 @@ data class ProviderProfile(
 @Serializable
 enum class ShellBackend(val wire: String, val label: String) {
     ANDROID_SH("android_sh", "Android /system/bin/sh"),
-    TERMUX_PROOT("termux_proot", "Termux proot-distro");
+    TERMUX_PROOT("termux_proot", "Termux chroot"),
+    ROOT_SH("root_sh", "Android Root (su)");
 
     companion object {
-        fun fromWire(value: String?): ShellBackend =
-            entries.firstOrNull { it.wire == value } ?: ANDROID_SH
+        fun fromWire(value: String?): ShellBackend = when (value) {
+            "termux_chroot", "termux_proot" -> TERMUX_PROOT
+            else -> entries.firstOrNull { it.wire == value } ?: ANDROID_SH
+        }
     }
 }
 
@@ -68,7 +71,7 @@ enum class ExecutionMode(val wire: String, val label: String) {
 @Serializable
 enum class AgentProfile(val wire: String, val label: String, val subtitle: String) {
     GENERAL("general", "General", "Versatile assistant for Q&A, writing, coding, research & automation"),
-    CODING("coding", "Code", "Software engineering, file patching, builds, tests & Ubuntu shell"),
+    CODING("coding", "Code", "Software engineering, file patching, builds, tests & Linux shell"),
     RESEARCH("research", "Research", "Web search, deep reading, synthesis & structured Markdown reports"),
     SECURITY("security", "Security", "Authorized security assessment, probing & PoC verification");
 
@@ -157,6 +160,8 @@ data class BorerSettings(
     val defaultAutonomous: Boolean = false,
     val customInstructions: String = "",
     val shellBackend: ShellBackend = ShellBackend.ANDROID_SH,
+    val suBinaryPath: String = "",
+    val suMountMaster: Boolean = false,
     val prootDistro: String = "ubuntu",
     val prootBinaryPath: String = "",
     val prootRootfsPath: String = "",

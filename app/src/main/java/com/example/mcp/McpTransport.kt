@@ -135,7 +135,7 @@ fun createMcpTransport(
 }
 
 /**
- * Persistent stdio JSON-RPC 2.0 MCP client over ProcessBuilder (or Direct proot).
+ * Persistent stdio JSON-RPC 2.0 MCP client over ProcessBuilder.
  */
 class StdioMcpTransport(
     private val context: Context,
@@ -306,7 +306,7 @@ class StdioMcpTransport(
 }
 
 /**
- * Stdio MCP bridge for Termux proot-distro Ubuntu (where Android apps dispatch commands
+ * Stdio MCP bridge for Termux chroot Linux (where Android apps dispatch commands
  * via Termux RunCommandService rather than interactive ProcessBuilder pipes).
  * Replays initialize + notifications/initialized + target RPC calls over stdin per batch.
  */
