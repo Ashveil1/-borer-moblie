@@ -28,6 +28,8 @@ Atlas คือ personal AI agent บนมือถือ เขียนให
 2. Locale ไทย (th_TH) ทำให้ Java Calendar เป็นปี พ.ศ. 2569 เกินขอบเขต DOS date (สูงสุด 2107) ของไฟล์ zip จน task `mergeDebugJavaResource` พังด้วย `VerifyException` ไม่มีข้อความ -> ต้องบังคับ `user.language=en`
 3. เครือข่ายนี้ DNS คืน IPv6 เป็นหลักแต่ไม่มีเส้นทาง IPv6 -> บังคับ IPv4 stack
 
+งาน build หลักใช้ **GitHub Actions** (`.github/workflows/android.yml` รันทุก push ขึ้น `main`: test + lint + assemble debug/release และอัปโหลด APK เป็น artifact) เครื่องนี้ช้าและไม่ต้อง build เองถ้าไม่จำเป็น โหลด APK จาก artifact ของ run ด้วย `gh run download <run-id> -n atlas-debug-apk -D /tmp/opencode/atlas-apk` แล้วติดตั้ง คำสั่งด้านล่างใช้เฉพาะตอนแก้แบบ offline หรือต้อง debug งาน build ในเครื่อง
+
 ```bash
 export ANDROID_HOME=/home/aponith/work/android-sdk
 export JAVA_TOOL_OPTIONS='-Djava.net.preferIPv4Stack=true -Duser.language=en -Duser.country=US'

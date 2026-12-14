@@ -20,6 +20,8 @@ export JAVA_TOOL_OPTIONS='-Djava.net.preferIPv4Stack=true -Duser.language=en -Du
 
 ## วงจร verify มาตรฐาน
 
+งาน build หลักอยู่บน GitHub Actions (`.github/workflows/android.yml`) ทุก push ขึ้น `main` จะรัน test + lint + assemble แบบ release และอัปโหลด `atlas-debug-apk` / `atlas-release-apk` เป็น artifact ให้โหลดมาติดตั้งด้วย `gh run download <run-id> -n atlas-debug-apk -D /tmp/opencode/atlas-apk` แทนการ build ในเครื่องนี้ (เครื่องช้าและ load สูง) ใช้คำสั่ง Gradle ในเครื่องด้านล่างเฉพาะตอน offline หรือ debug งาน build เท่านั้น
+
 ```bash
 ./gradlew :app:testDebugUnitTest   # logic สำคัญต้องมีเทสต์ใน app/src/test/ เสมอ
 ./gradlew :app:lintDebug           # ต้องไม่มี error (warning เรื่องเวอร์ชันใหม่ยอมรับได้)
