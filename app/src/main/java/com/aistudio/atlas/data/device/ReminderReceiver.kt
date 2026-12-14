@@ -14,7 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.aistudio.atlas.MainActivity
 
 internal fun ensureAtlasChannel(context: Context) {
-    if (Build.VERSION.SDK_INT < 26) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (manager.getNotificationChannel(ReminderReceiver.CHANNEL_ID) == null) {
         manager.createNotificationChannel(

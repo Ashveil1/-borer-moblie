@@ -2,6 +2,7 @@ package com.aistudio.atlas.presentation.chat
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,36 +11,51 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.atlas.R
@@ -51,6 +67,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val isThai = LocalConfiguration.current.locales[0].language == "th"
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -62,30 +79,59 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (state.messages.isEmpty()) {
                 item {
-                    Column {
-                        Text(stringResource(R.string.chat_empty), style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(16.dp))
-                        SuggestionChip(
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                            Icon(
+                                Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(20.dp).size(36.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.chat_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Spacer(Modifier.height(28.dp))
+                        AssistChip(
                             onClick = { viewModel.send("Use shell_status and tell me exactly what is ready or broken.") },
-                            label = { Text("shell_status") }
+                            leadingIcon = { Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(if (isThai) "เช็กเชลล์และ distro" else "Check shell and distro") }
                         )
-                        Spacer(Modifier.height(8.dp))
-                        SuggestionChip(
+                        Spacer(Modifier.height(10.dp))
+                        AssistChip(
                             onClick = { viewModel.send("ค้นข่าวล่าสุดวันนี้ด้วย web_search แล้วสรุปสั้น ๆ พร้อมแหล่งที่มา") },
-                            label = { Text("ค้นข่าววันนี้") }
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(if (isThai) "ค้นข่าววันนี้" else "Search today's news") }
                         )
-                        Spacer(Modifier.height(8.dp))
-                        SuggestionChip(
+                        Spacer(Modifier.height(10.dp))
+                        AssistChip(
                             onClick = { viewModel.send("ดูไฟล์ใน workspace ด้วย fs_list แล้วบอกว่ามีอะไรอยู่บ้าง") },
-                            label = { Text("ดูไฟล์ใน workspace") }
+                            leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(if (isThai) "ดูไฟล์ใน workspace" else "Look at workspace files") }
                         )
-                        Spacer(Modifier.height(8.dp))
-                        AssistChip(onClick = onOpenHistory, label = { Text(stringResource(R.string.tab_history)) })
+                        Spacer(Modifier.height(10.dp))
+                        AssistChip(
+                            onClick = onOpenHistory,
+                            label = { Text(stringResource(R.string.tab_history)) }
+                        )
                     }
                 }
             }
@@ -96,10 +142,15 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
 
         if (state.error != null) {
             Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Row(modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                Row(
+                    modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = state.error.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
@@ -113,47 +164,60 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         }
 
         if (state.busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(modifier = Modifier.height(18.dp).width(18.dp))
-                Spacer(Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.working) + " " + state.status,
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                Button(onClick = { viewModel.stop() }, modifier = Modifier.testTag("chat_stop")) {
+                TextButton(onClick = { viewModel.stop() }, modifier = Modifier.testTag("chat_stop")) {
                     Text(stringResource(R.string.stop))
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.Bottom
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                modifier = Modifier.weight(1f).testTag("chat_input"),
-                placeholder = { Text(stringResource(R.string.message_hint)) },
-                maxLines = 5
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    val text = draft
-                    draft = ""
-                    viewModel.send(text)
-                },
-                enabled = draft.isNotBlank() && !state.busy,
-                modifier = Modifier.testTag("chat_send")
+            Row(
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.send))
+                TextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f).testTag("chat_input"),
+                    placeholder = { Text(stringResource(R.string.message_hint)) },
+                    maxLines = 5,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    )
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledIconButton(
+                    onClick = {
+                        val text = draft
+                        draft = ""
+                        viewModel.send(text)
+                    },
+                    enabled = draft.isNotBlank() && !state.busy,
+                    modifier = Modifier.size(48.dp).testTag("chat_send")
+                ) {
+                    Icon(Icons.Filled.ArrowUpward, contentDescription = stringResource(R.string.send))
+                }
             }
         }
     }
@@ -165,27 +229,20 @@ private fun MessageRow(message: MessageRecord) {
         "user" -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(22.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.widthIn(max = 360.dp)
             ) {
                 Text(
                     text = message.content,
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
         "tool" -> ToolRow(message)
-        else -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(
-                    text = message.content,
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+        else -> Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text(text = message.content, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -197,28 +254,38 @@ private fun ToolRow(message: MessageRecord) {
     val preview = if (full.length > 20_000) full.take(20_000) + "\n[display truncated]" else full
     Card(
         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-        colors = CardDefaults.outlinedCardColors()
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.Build,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.height(16.dp).width(16.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = message.toolName ?: "tool",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = if (expanded) preview else preview.take(700),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                maxLines = if (expanded) Int.MAX_VALUE else 8
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 7
             )
             if (!expanded && preview.length > 700) {
                 Text(

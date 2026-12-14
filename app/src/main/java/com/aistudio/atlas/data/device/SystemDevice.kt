@@ -19,6 +19,7 @@ import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.app.NotificationManagerCompat
 import com.aistudio.atlas.MainActivity
 import com.aistudio.atlas.data.shell.RootShell
@@ -88,7 +89,7 @@ class SystemDeviceServices(
         if (number.isEmpty()) return ToolResult.err("error: phone_call needs a phone number")
         val hasCallPerm = DeviceCommon.has(context, Manifest.permission.CALL_PHONE)
         val intent = Intent(if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL).apply {
-            data = Uri.parse("tel:" + Uri.encode(number))
+            data = ("tel:" + Uri.encode(number)).toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {

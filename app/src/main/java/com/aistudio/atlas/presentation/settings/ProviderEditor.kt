@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,15 +76,9 @@ fun ProviderEditorDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.provider_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                EditorField(name, { name = it }, stringResource(R.string.provider_name))
                 Text(stringResource(R.string.kind), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProviderKind.entries.forEach { entry ->
@@ -94,28 +89,9 @@ fun ProviderEditorDialog(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text(stringResource(R.string.base_url)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text(stringResource(R.string.api_key)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text(stringResource(R.string.model)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                EditorField(baseUrl, { baseUrl = it }, stringResource(R.string.base_url))
+                EditorField(apiKey, { apiKey = it }, stringResource(R.string.api_key), password = true)
+                EditorField(model, { model = it }, stringResource(R.string.model))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         enabled = !fetching && baseUrl.isNotBlank(),
@@ -159,7 +135,7 @@ fun ProviderEditorDialog(
                                 text = item,
                                 modifier = Modifier.fillMaxWidth()
                                     .clickable { model = item }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 9.dp),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -176,5 +152,23 @@ fun ProviderEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
+    )
+}
+
+@Composable
+private fun EditorField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    password: Boolean = false
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        shape = RoundedCornerShape(16.dp),
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
     )
 }

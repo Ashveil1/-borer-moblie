@@ -1,14 +1,16 @@
 package com.aistudio.atlas.presentation
 
-import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -16,8 +18,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.aistudio.atlas.R
 import com.aistudio.atlas.presentation.chat.ChatScreen
@@ -42,20 +41,24 @@ private enum class MainTab(val labelRes: Int, val icon: ImageVector) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AtlasApp(viewModel: AtlasViewModel) {
-    val context = LocalContext.current
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val colorScheme = if (Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (dark) darkColorScheme() else lightColorScheme()
-    }
+    // Stock AOSP Material 3 baseline schemes. No dynamic color, no brand palette.
+    val colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
     var tabName by rememberSaveable { mutableStateOf(MainTab.CHAT.name) }
     val tab = runCatching { MainTab.valueOf(tabName) }.getOrDefault(MainTab.CHAT)
 
     MaterialTheme(colorScheme = colorScheme) {
         Scaffold(
             topBar = {
-                TopAppBar(title = { Text(stringResource(R.string.app_name)) })
+                TopAppBar(
+                    title = { Text(stringResource(R.string.app_name)) },
+                    actions = {
+                        if (tab == MainTab.CHAT) {
+                            IconButton(onClick = { viewModel.newChat() }) {
+                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_chat))
+                            }
+                        }
+                    }
+                )
             },
             bottomBar = {
                 NavigationBar {
