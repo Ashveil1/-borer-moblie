@@ -38,6 +38,8 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
             .url(base() + "/models/" + modelPath + ":streamGenerateContent?alt=sse")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-cache")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
         val response = ProviderHttp.openStream("Gemini (${config.name})", builder.build())
@@ -168,12 +170,15 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
                 ?.get("content")?.jsonObject
                 ?.get("parts") as? JsonArray ?: return null to nextToolIndex
             val texts = mutableListOf<String>()
+            val reasonings = mutableListOf<String>()
             val calls = mutableListOf<ToolCallDelta>()
             var toolIndex = nextToolIndex
             parts.forEach { element ->
                 val part = element.jsonObject
                 val isThought = part["thought"]?.jsonPrimitive?.content == "true"
-                if (!isThought) {
+                if (isThought) {
+                    part["text"]?.jsonPrimitive?.content?.let { if (it.isNotEmpty()) reasonings += it }
+                } else {
                     part["text"]?.jsonPrimitive?.content?.let { if (it.isNotEmpty()) texts += it }
                 }
                 val functionCall = part["functionCall"]?.jsonObject
@@ -187,7 +192,7 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
                     }
                 }
             }
-            val delta = if (texts.isEmpty() && calls.isEmpty()) null else StreamDelta(texts.joinToString(""), calls)
+            val delta = if (texts.isEmpty() && calls.isEmpty() && reasonings.isEmpty()) null else StreamDelta(texts.joinToString(""), calls, reasonings.joinToString(""))
             return delta to toolIndex
         }
 

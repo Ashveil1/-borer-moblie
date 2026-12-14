@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,6 +139,17 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             }
             items(state.messages, key = { it.id }) { message ->
                 MessageRow(message)
+            }
+            if (state.busy && state.reasoningText.isNotBlank()) {
+                item(key = "reasoning") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text(
+                            text = state.reasoningText.takeLast(600) + " \u258D",
+                            style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             if (state.busy && state.streamingText.isNotBlank()) {
                 item(key = "streaming") {

@@ -24,7 +24,8 @@ data class EngineEvents(
     val onToolStart: (name: String, arguments: String) -> Unit = { _, _ -> },
     val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
     val onAssistant: (text: String) -> Unit = {},
-    val onAssistantDelta: (fullTextSoFar: String) -> Unit = {}
+    val onAssistantDelta: (fullTextSoFar: String) -> Unit = {},
+    val onReasoningDelta: (fullReasoningSoFar: String) -> Unit = {}
 )
 
 class AgentEngine(
@@ -143,8 +144,22 @@ class AgentEngine(
 
     private suspend fun collectTurn(client: LlmClient, messages: List<ChatMessage>, events: EngineEvents?): AssistantTurn {
         val text = StringBuilder()
+        val reasoning = StringBuilder()
         val builders = linkedMapOf<Int, ToolBuilder>()
+        val startedAt = System.currentTimeMillis()
+        var firstDeltaAt: Long? = null
+        var deltaCount = 0
+        var reasoningDeltaCount = 0
         client.stream(messages, registry.defs()).collect { delta ->
+            if (delta.textDelta.isNotEmpty() || delta.toolCalls.isNotEmpty() || delta.reasoningDelta.isNotEmpty()) {
+                if (firstDeltaAt == null) firstDeltaAt = System.currentTimeMillis()
+                deltaCount++
+            }
+            if (delta.reasoningDelta.isNotEmpty()) {
+                reasoning.append(delta.reasoningDelta)
+                reasoningDeltaCount++
+                events?.onReasoningDelta(reasoning.toString())
+            }
             if (delta.textDelta.isNotEmpty()) {
                 text.append(delta.textDelta)
                 events?.onAssistantDelta(text.toString())
@@ -156,6 +171,11 @@ class AgentEngine(
                 if (call.argumentsDelta.isNotEmpty()) builder.args.append(call.argumentsDelta)
             }
         }
+        debugLog(
+            "stream done deltas=$deltaCount reasoningDeltas=$reasoningDeltaCount " +
+                "firstDeltaMs=${firstDeltaAt?.let { it - startedAt } ?: -1} durationMs=${System.currentTimeMillis() - startedAt} " +
+                "textChars=${text.length} reasoningChars=${reasoning.length} toolCalls=${builders.size}"
+        )
         val calls = builders.entries.sortedBy { it.key }.mapNotNull { (index, builder) ->
             if (builder.name.isNullOrBlank()) null else builder.toToolCall(index)
         }

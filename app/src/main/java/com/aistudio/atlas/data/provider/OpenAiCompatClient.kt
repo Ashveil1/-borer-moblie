@@ -39,6 +39,8 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
             .url(base() + "/chat/completions")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-cache")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
         val response = ProviderHttp.openStream("OpenAI-compatible (${config.name})", builder.build())
@@ -154,8 +156,10 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
                     argumentsDelta = argumentsDelta
                 )
             }
-            if (text.isEmpty() && calls.isEmpty()) return null
-            return StreamDelta(text, calls)
+            val reasoning = delta["reasoning"]?.jsonPrimitive?.content?.takeIf { it != "null" }.orEmpty()
+                .ifEmpty { delta["reasoning_content"]?.jsonPrimitive?.content?.takeIf { it != "null" }.orEmpty() }
+            if (text.isEmpty() && calls.isEmpty() && reasoning.isEmpty()) return null
+            return StreamDelta(text, calls, reasoning)
         }
 
         fun parseModelList(body: String): List<String> {

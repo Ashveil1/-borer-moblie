@@ -15,7 +15,8 @@ data class ToolCallDelta(
 
 data class StreamDelta(
     val textDelta: String = "",
-    val toolCalls: List<ToolCallDelta> = emptyList()
+    val toolCalls: List<ToolCallDelta> = emptyList(),
+    val reasoningDelta: String = ""
 )
 
 interface LlmClient {

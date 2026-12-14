@@ -36,6 +36,8 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
             .url(base() + "/messages")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-cache")
             .header("anthropic-version", "2023-06-01")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
@@ -200,6 +202,7 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
                                 )
                             )
                         )
+                        "thinking_delta" -> StreamDelta(reasoningDelta = delta["thinking"]?.jsonPrimitive?.content.orEmpty())
                         else -> null
                     }
                 }
