@@ -27,7 +27,6 @@ data class ChatUiState(
     val busy: Boolean = false,
     val streamingText: String = "",
     val reasoningText: String = "",
-    val status: String = "",
     val error: String? = null
 )
 
@@ -55,7 +54,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
     fun newChat() {
         runJob?.cancel()
         _state.update {
-            it.copy(currentSession = null, messages = emptyList(), busy = false, status = "", error = null)
+            it.copy(currentSession = null, messages = emptyList(), busy = false, streamingText = "", reasoningText = "", error = null)
         }
     }
 
@@ -63,7 +62,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.busy) return
         viewModelScope.launch {
             val session = container.sessions.allSessions().firstOrNull { it.id == id } ?: return@launch
-            _state.update { it.copy(currentSession = session, error = null, status = "") }
+            _state.update { it.copy(currentSession = session, error = null) }
             reloadMessages(id)
         }
     }
@@ -84,17 +83,16 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         if (clean.isEmpty() || _state.value.busy) return
         runJob = viewModelScope.launch {
             val sessionId = ensureSession(clean)
-            _state.update { it.copy(busy = true, streamingText = "", reasoningText = "", status = "working", error = null) }
+            _state.update { it.copy(busy = true, streamingText = "", reasoningText = "", error = null) }
             try {
                 container.engine.run(
                     sessionId = sessionId,
                     userText = clean,
                     events = EngineEvents(
-                        onToolStart = { name, _ ->
-                            _state.update { it.copy(status = name, streamingText = "", reasoningText = "") }
+                        onToolStart = { _, _ ->
+                            _state.update { it.copy(streamingText = "", reasoningText = "") }
                         },
-                        onToolEnd = { name, _, isError ->
-                            _state.update { it.copy(status = if (isError) "$name (error)" else name) }
+                        onToolEnd = { _, _, _ ->
                             viewModelScope.launch { reloadMessages(sessionId) }
                         },
                         onAssistant = {
@@ -113,11 +111,11 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 )
             } catch (e: CancellationException) {
-                _state.update { it.copy(status = "stopped") }
+                // User pressed Stop; busy and streaming state are cleared in finally.
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: e::class.simpleName, status = "") }
+                _state.update { it.copy(error = e.message ?: e::class.simpleName) }
             } finally {
-                _state.update { it.copy(busy = false, streamingText = "", reasoningText = "", status = "") }
+                _state.update { it.copy(busy = false, streamingText = "", reasoningText = "") }
                 reloadSessions()
                 reloadMessages(sessionId)
             }
@@ -140,7 +138,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
             reloadSessions()
             return created.id
         }
-        if (current.title == "New chat" && _state.value.messages.isEmpty()) {
+        if (current.title == "New chart" && _state.value.messages.isEmpty()) {
             container.sessions.setTitle(current.id, firstUserText.take(48))
             _state.update { it.copy(currentSession = current.copy(title = firstUserText.take(48))) }
             reloadSessions()

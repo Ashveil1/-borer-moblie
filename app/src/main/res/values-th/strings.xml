@@ -28,7 +28,6 @@
     <string name="model">โมเดล</string>
     <string name="provider_name">ชื่อ</string>
     <string name="kind">ชนิด</string>
-    <string name="working">Atlas กำลังทำงาน…</string>
     <string name="grant">ขอสิทธิ์</string>
     <string name="open_app_settings">เปิดหน้าตั้งค่าแอป</string>
     <string name="shell_status">ตรวจเชลล์</string>

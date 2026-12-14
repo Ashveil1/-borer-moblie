@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -36,11 +37,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -68,16 +67,6 @@ import com.aistudio.atlas.presentation.AtlasViewModel
 fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
-    var elapsedSec by remember { mutableStateOf(0) }
-    LaunchedEffect(state.busy) {
-        elapsedSec = 0
-        if (state.busy) {
-            while (true) {
-                kotlinx.coroutines.delay(1000)
-                elapsedSec++
-            }
-        }
-    }
     val listState = rememberLazyListState()
     val isThai = LocalConfiguration.current.locales[0].language == "th"
 
@@ -213,24 +202,6 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             }
         }
 
-        if (state.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.working) + " " + state.status + if (elapsedSec > 0) " \u00B7 " + elapsedSec + "s" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { viewModel.stop() }, modifier = Modifier.testTag("chat_stop")) {
-                    Text(stringResource(R.string.stop))
-                }
-            }
-        }
-
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(28.dp),
@@ -259,14 +230,21 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 FilledIconButton(
                     onClick = {
-                        val text = draft
-                        draft = ""
-                        viewModel.send(text)
+                        if (state.busy) {
+                            viewModel.stop()
+                        } else {
+                            val text = draft
+                            draft = ""
+                            viewModel.send(text)
+                        }
                     },
-                    enabled = draft.isNotBlank() && !state.busy,
+                    enabled = state.busy || draft.isNotBlank(),
                     modifier = Modifier.size(48.dp).testTag("chat_send")
                 ) {
-                    Icon(Icons.Filled.ArrowUpward, contentDescription = stringResource(R.string.send))
+                    Icon(
+                        imageVector = if (state.busy) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
+                        contentDescription = stringResource(if (state.busy) R.string.stop else R.string.send)
+                    )
                 }
             }
         }
