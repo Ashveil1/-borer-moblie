@@ -1,0 +1,4 @@
+appId: com.aistudio.atlas.agent
+---
+- launchApp
+- assertVisible: Atlas
