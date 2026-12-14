@@ -1,5 +1,7 @@
 package com.aistudio.atlas.data.search
 
+import com.aistudio.atlas.data.mcp.McpException
+import com.aistudio.atlas.data.mcp.McpStdioClient
 import com.aistudio.atlas.domain.tools.SearchService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +20,9 @@ import java.util.concurrent.TimeUnit
 data class SearchHit(val title: String, val url: String, val snippet: String)
 
 class WebSearchService(
-    private val tinyFishKeyProvider: () -> String
+    private val tinyFishKeyProvider: () -> String,
+    private val whsearchCommandProvider: () -> String = { "" },
+    private val mcpClient: McpStdioClient? = null
 ) : SearchService {
 
     private val client = OkHttpClient.Builder()
@@ -34,6 +38,9 @@ class WebSearchService(
         tinyFish(query, limit).onSuccess { hits ->
             if (hits.isNotEmpty()) return@withContext formatHits("TinyFish", hits)
         }.onFailure { errors += "TinyFish: ${it.message}" }
+        whSearch(query, limit).onSuccess { text ->
+            if (text.isNotBlank()) return@withContext formatRaw("whsearch (MCP)", text)
+        }.onFailure { errors += "whsearch: ${it.message}" }
         duckDuckGo(query, limit).onSuccess { hits ->
             if (hits.isNotEmpty()) return@withContext formatHits("DuckDuckGo", hits)
         }.onFailure { errors += "DuckDuckGo: ${it.message}" }
@@ -84,6 +91,25 @@ class WebSearchService(
                 "error: http request failed: ${e.message ?: e::class.simpleName}"
             }
         }
+
+    private suspend fun whSearch(query: String, limit: Int): Result<String> {
+        if (whsearchCommandProvider().isBlank()) {
+            return Result.failure(IllegalStateException("not configured (Settings > whsearch command)"))
+        }
+        val client = mcpClient ?: return Result.failure(IllegalStateException("MCP client unavailable"))
+        return try {
+            Result.success(client.search(query, limit))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: McpException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun formatRaw(provider: String, text: String): String =
+        "Search results via " + provider + ":\n" + text.take(MAX_FETCH_CHARS) + "\nCite the URLs/titles above when you use these findings."
 
     private fun formatHits(provider: String, hits: List<SearchHit>): String = buildString {
         appendLine("Search results via $provider (${hits.size}):")

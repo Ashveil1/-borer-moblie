@@ -9,6 +9,7 @@ import com.aistudio.atlas.data.db.RoomSessionRepository
 import com.aistudio.atlas.data.db.RoomSkillRepository
 import com.aistudio.atlas.data.db.RoomTaskRepository
 import com.aistudio.atlas.data.device.AndroidDeviceServices
+import com.aistudio.atlas.data.mcp.McpStdioClient
 import com.aistudio.atlas.data.provider.ProviderFactory
 import com.aistudio.atlas.data.search.WebSearchService
 import com.aistudio.atlas.data.settings.FileSettingsRepository
@@ -39,7 +40,16 @@ class AppContainer(context: Context) {
         .apply { mkdirs() }
 
     val shell = RootShell(workspace) { settingsRepository.load().distro }
-    val search = WebSearchService { settingsRepository.load().tinyFishApiKey }
+    val mcpClient = McpStdioClient(
+        commandProvider = { settingsRepository.load().whsearchCommand },
+        starter = { command -> shell.startInteractive(command) },
+        debug = { debugLog("mcp: $it") }
+    )
+    val search = WebSearchService(
+        tinyFishKeyProvider = { settingsRepository.load().tinyFishApiKey },
+        whsearchCommandProvider = { settingsRepository.load().whsearchCommand },
+        mcpClient = mcpClient
+    )
     val device = AndroidDeviceServices(appContext, shell)
 
     val registry: ToolRegistry = ToolRegistry(ToolFactory.builtinTools())

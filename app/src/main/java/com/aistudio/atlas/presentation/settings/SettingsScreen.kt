@@ -2,7 +2,6 @@ package com.aistudio.atlas.presentation.settings
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,17 +15,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.atlas.R
 import com.aistudio.atlas.domain.model.ProviderConfig
@@ -56,6 +66,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
 
     var tinyKey by remember { mutableStateOf(settings.tinyFishApiKey) }
     var distro by remember { mutableStateOf(settings.distro) }
+    var whsearchCmd by remember { mutableStateOf(settings.whsearchCommand) }
     var saved by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ProviderConfig?>(null) }
@@ -97,161 +108,201 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall) }
 
         item {
-            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.provider_section), style = MaterialTheme.typography.titleMedium)
-                    settings.providers.forEach { provider ->
-                        val isActive = provider.id == settings.activeProviderId
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(provider.name.ifBlank { provider.id }, style = MaterialTheme.typography.titleSmall)
+            SettingsCard(title = stringResource(R.string.provider_section)) {
+                settings.providers.forEach { provider ->
+                    val isActive = provider.id == settings.activeProviderId
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    ) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(
+                                text = provider.name.trim().firstOrNull()?.uppercase() ?: "?",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = provider.name.ifBlank { provider.id },
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = provider.kind.label + " · " + provider.model.ifBlank { "(no model)" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            if (isActive) {
                                 Text(
-                                    text = provider.kind.label + " · " + provider.model.ifBlank { "(no model)" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = stringResource(R.string.active),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                                if (isActive) {
-                                    Text(
-                                        text = stringResource(R.string.active),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
+                            }
+                        }
+                        if (!isActive) {
+                            OutlinedButton(onClick = {
+                                viewModel.saveSettings(settings.copy(activeProviderId = provider.id))
+                            }) { Text(stringResource(R.string.set_active)) }
+                        }
+                        IconButton(onClick = { editing = provider }) {
+                            Icon(Icons.Filled.Edit, contentDescription = if (isThai) "แก้" else "Edit")
+                        }
+                        if (settings.providers.size > 1) {
+                            IconButton(onClick = {
+                                val remaining = settings.providers.filterNot { it.id == provider.id }
+                                viewModel.saveSettings(
+                                    settings.copy(
+                                        providers = remaining,
+                                        activeProviderId = if (isActive) remaining.firstOrNull()?.id else settings.activeProviderId
                                     )
-                                }
-                            }
-                            if (!isActive) {
-                                TextButton(onClick = {
-                                    viewModel.saveSettings(settings.copy(activeProviderId = provider.id))
-                                }) { Text(stringResource(R.string.set_active)) }
-                            }
-                            TextButton(onClick = { editing = provider }) {
-                                Text(if (isThai) "แก้" else "Edit")
-                            }
-                            if (settings.providers.size > 1) {
-                                TextButton(onClick = {
-                                    val remaining = settings.providers.filterNot { it.id == provider.id }
-                                    viewModel.saveSettings(
-                                        settings.copy(
-                                            providers = remaining,
-                                            activeProviderId = if (isActive) remaining.firstOrNull()?.id else settings.activeProviderId
-                                        )
-                                    )
-                                }) { Text(stringResource(R.string.delete_provider)) }
+                                )
+                            }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = stringResource(R.string.delete_provider)
+                                )
                             }
                         }
                     }
-                    Button(onClick = { adding = true }) { Text(stringResource(R.string.add_provider)) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { adding = true }) { Text(stringResource(R.string.add_provider)) }
+            }
+        }
+
+        item {
+            SettingsCard(title = stringResource(R.string.search_section)) {
+                SettingsField(
+                    value = tinyKey,
+                    onValueChange = { tinyKey = it },
+                    label = stringResource(R.string.tinyfish_key),
+                    password = true
+                )
+                Spacer(Modifier.height(12.dp))
+                SettingsField(
+                    value = distro,
+                    onValueChange = { distro = it },
+                    label = stringResource(R.string.distro)
+                )
+                Spacer(Modifier.height(12.dp))
+                SettingsField(
+                    value = whsearchCmd,
+                    onValueChange = { whsearchCmd = it },
+                    label = if (isThai) "คำสั่ง whsearch (MCP, ไม่บังคับ)" else "whsearch command (MCP, optional)",
+                    placeholder = "whsearch"
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        viewModel.saveSettings(
+                            settings.copy(
+                                tinyFishApiKey = tinyKey.trim(),
+                                distro = distro.trim().ifBlank { "arch" },
+                                whsearchCommand = whsearchCmd.trim()
+                            )
+                        )
+                        saved = true
+                    }) { Text(stringResource(R.string.save)) }
+                    if (saved) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.saved), color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        shellBusy = true
+                        viewModel.checkShell { text ->
+                            shellText = text
+                            shellBusy = false
+                        }
+                    },
+                    enabled = !shellBusy
+                ) { Text(stringResource(R.string.shell_status)) }
+                if (shellBusy) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.working))
+                    }
+                }
+                if (shellText != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Text(
+                            text = shellText.orEmpty(),
+                            modifier = Modifier.padding(14.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        )
+                    }
                 }
             }
         }
 
         item {
-            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.search_section), style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = tinyKey,
-                        onValueChange = { tinyKey = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.tinyfish_key)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = distro,
-                        onValueChange = { distro = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.distro)) },
-                        singleLine = true
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = {
-                            viewModel.saveSettings(
-                                settings.copy(
-                                    tinyFishApiKey = tinyKey.trim(),
-                                    distro = distro.trim().ifBlank { "arch" }
-                                )
-                            )
-                            saved = true
-                        }) { Text(stringResource(R.string.save)) }
-                        if (saved) {
-                            Spacer(Modifier.width(12.dp))
-                            Text(stringResource(R.string.saved), color = MaterialTheme.colorScheme.primary)
-                        }
+            SettingsCard(title = stringResource(R.string.permissions_section)) {
+                permissionRows.forEachIndexed { index, (permission, en, th) ->
+                    val granted = remember(permTick, permission) {
+                        ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
                     }
-                    OutlinedButton(
-                        onClick = {
-                            shellBusy = true
-                            viewModel.checkShell { text ->
-                                shellText = text
-                                shellBusy = false
-                            }
-                        },
-                        enabled = !shellBusy
-                    ) { Text(stringResource(R.string.shell_status)) }
-                    if (shellBusy) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.height(18.dp).width(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(stringResource(R.string.working))
-                        }
-                    }
-                    if (shellText != null) {
-                        Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(if (isThai) th else en, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = shellText.orEmpty(),
-                                modifier = Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                                text = permission.removePrefix("android.permission."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.permissions_section), style = MaterialTheme.typography.titleMedium)
-                    permissionRows.forEach { (permission, en, th) ->
-                        val granted = remember(permTick, permission) {
-                            ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(if (isThai) th else en, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = permission.removePrefix("android.permission."),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        if (granted) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = stringResource(R.string.granted),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (granted) stringResource(R.string.granted) else stringResource(R.string.not_granted),
+                                text = stringResource(R.string.granted),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(end = 8.dp)
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            if (!granted) {
-                                OutlinedButton(onClick = { permissionLauncher.launch(permission) }) {
-                                    Text(stringResource(R.string.grant))
-                                }
+                        } else {
+                            OutlinedButton(onClick = { permissionLauncher.launch(permission) }) {
+                                Text(stringResource(R.string.grant))
                             }
                         }
                     }
-                    OutlinedButton(onClick = {
-                        val intent = Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:" + context.packageName)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    }) { Text(stringResource(R.string.open_app_settings)) }
+                    if (index < permissionRows.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = {
+                    val intent = Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = ("package:" + context.packageName).toUri()
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }) { Text(stringResource(R.string.open_app_settings)) }
             }
         }
     }
@@ -286,4 +337,40 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
             }
         )
     }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    password: Boolean = false,
+    placeholder: String? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        singleLine = true
+    )
 }

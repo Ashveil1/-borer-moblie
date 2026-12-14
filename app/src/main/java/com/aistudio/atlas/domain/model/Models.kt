@@ -36,7 +36,8 @@ data class AppSettings(
     val providers: List<ProviderConfig> = ProviderPresets.defaults(),
     val activeProviderId: String? = "preset-openai",
     val tinyFishApiKey: String = "",
-    val distro: String = "arch"
+    val distro: String = "arch",
+    val whsearchCommand: String = ""
 ) {
     fun activeProvider(): ProviderConfig? = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()
 }

@@ -28,6 +28,15 @@ class RootShell(
             )
         }
 
+    fun startInteractive(command: String, workSubdir: String = ""): Process {
+        val cwd = resolveWorkdir(workSubdir)
+        val fullCommand = "cd ${shellQuote(cwd.absolutePath)} && $command"
+        return ProcessBuilder("su", "-c", chrootCommand(distro(), fullCommand))
+            .directory(cwd)
+            .redirectErrorStream(false)
+            .start()
+    }
+
     override suspend fun status(): String = withContext(Dispatchers.IO) {
         val distro = distro()
         val steps = buildString {
