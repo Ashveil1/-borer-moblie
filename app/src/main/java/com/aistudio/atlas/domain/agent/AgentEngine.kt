@@ -25,7 +25,8 @@ data class EngineEvents(
     val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
     val onAssistant: (text: String) -> Unit = {},
     val onAssistantDelta: (fullTextSoFar: String) -> Unit = {},
-    val onReasoningDelta: (fullReasoningSoFar: String) -> Unit = {}
+    val onReasoningDelta: (fullReasoningSoFar: String) -> Unit = {},
+    val onUserMessage: () -> Unit = {}
 )
 
 class AgentEngine(
@@ -47,6 +48,7 @@ class AgentEngine(
         val client = clientFactory(provider)
         val history = sessions.sessionMessages(sessionId).map { it.toChatMessage() }
         sessions.addMessage(sessionId, ChatRole.USER.wire, userText)
+        events.onUserMessage()
         debugLog("run start session=$sessionId provider=${provider.name} kind=${provider.kind} model=${provider.model} history=${history.size}")
 
         val ctx = contextFactory(false) { prompt -> runSubagent(prompt, client, provider) }

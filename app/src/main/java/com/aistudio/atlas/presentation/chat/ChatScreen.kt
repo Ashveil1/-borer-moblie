@@ -68,12 +68,42 @@ import com.aistudio.atlas.presentation.AtlasViewModel
 fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
+    var elapsedSec by remember { mutableStateOf(0) }
+    LaunchedEffect(state.busy) {
+        elapsedSec = 0
+        if (state.busy) {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                elapsedSec++
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val isThai = LocalConfiguration.current.locales[0].language == "th"
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(state.messages.lastIndex) }
+        }
+    }
+
+    val totalItemCount = state.messages.size +
+        (if (state.busy && state.reasoningText.isNotBlank()) 1 else 0) +
+        (if (state.busy && state.streamingText.isNotBlank()) 1 else 0)
+    LaunchedEffect(state.streamingText.length, state.reasoningText.length) {
+        if (totalItemCount == 0) return@LaunchedEffect
+        val info = listState.layoutInfo
+        val lastVisibleIndex = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val nearBottom = info.totalItemsCount == 0 || lastVisibleIndex >= info.totalItemsCount - 3
+        if (nearBottom) {
+            val lastIndex = totalItemCount - 1
+            val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == lastIndex }
+            val overflow = if (itemInfo != null) {
+                (itemInfo.size - info.viewportSize.height + 32).coerceAtLeast(0)
+            } else {
+                0
+            }
+            runCatching { listState.scrollToItem(lastIndex, overflow) }
         }
     }
 
@@ -190,7 +220,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.working) + " " + state.status,
+                    text = stringResource(R.string.working) + " " + state.status + if (elapsedSec > 0) " \u00B7 " + elapsedSec + "s" else "",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

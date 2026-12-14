@@ -106,6 +106,9 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
                         },
                         onReasoningDelta = { fullReasoning ->
                             _state.update { it.copy(reasoningText = fullReasoning) }
+                        },
+                        onUserMessage = {
+                            viewModelScope.launch { reloadMessages(sessionId) }
                         }
                     )
                 )
