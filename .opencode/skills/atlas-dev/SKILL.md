@@ -62,6 +62,10 @@ Tool ที่ agent สร้างเอง (`custom_tool_create`) เก็�
 
 ค้นเว็บเรียงลำดับ: TinyFish (key ใน Settings) -> whsearch ผ่าน MCP stdio (`data/mcp/McpStdioClient.kt` รันคำสั่งที่ตั้งใน Settings ข้างใน chroot-distro ต้องติดตั้ง whsearch พร้อม extra `[mcp]` ใน distro ก่อน) -> DuckDuckGo ดูอาการได้จากหมวด `mcp:` ใน atlas-debug.log
 
+สตรีมและ reasoning: ทุก provider ใช้ `stream()` ของ `LlmClient` เท่านั้น (ไม่มี `complete()` ซ้อนอีกทาง) parser SSE อยู่ใน companion ของแต่ละ client และต้องมีเทสต์ประกบ reasoning ส่งเฉพาะเมื่อ `ReasoningSupport.supports()` เป็นจริงตามชนิด API (ดูตารางใน AGENTS) ห้ามเปิด `complete()` กลับมาโดยไม่มีเหตุผล
+
+Markdown หน้าแชทอยู่ใน `presentation/chat/MarkdownParser.kt` (parser ล้วน ทดสอบบน JVM ได้) คู่กับ `MarkdownText.kt` (renderer) ข้อความระหว่างสตรีมที่สัญลักษณ์ยังไม่ปิดต้องพังไม่ได้
+
 ## Commit
 
 บน `main` ตรง ๆ ข้อความ Conventional Commits ภาษาอังกฤษ แยกเฟสให้คอมไพล์และ verify ได้เป็นช่วง ๆ แล้ว push หลัง verify ผ่าน ห้าม commit `.env`/`local.properties`/keystore และห้ามแตะ `README.md` จนกว่าผู้ใช้สั่ง

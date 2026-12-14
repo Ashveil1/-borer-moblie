@@ -89,6 +89,8 @@ tools/ (นอก domain)                  implementation ของทุก too
 - **งานไม่ชัดให้ถามก่อน**: ถ้าเป้าหมาย/ไฟล์/ปลายทาง/ค่ายังกำกวม ให้ถามคำถามสั้น ๆ หนึ่งข้อแล้วหยุด ห้ามเดา parameter เอง
 - **ลองเองไม่จำกัดจนเสร็จ**: เมื่อ tool พัง ให้อ่าน error ปรับวิธีแล้วลองต่อ ไม่มี max turns (หยุดได้ด้วยปุ่ม Stop / ยกเลิก job)
 - ไม่มีขั้นตอนถามอนุมัติกลางงาน ผู้ใช้สั่งคือจบ agent ทำได้เลย (สิทธิ์ Android/OS เช่น Magisk su และ runtime permission ยังต้องขอตามระบบ)
+- Provider ตอบแบบ stream (SSE) ทุกชนิด ข้อความไหลขึ้นหน้าจอระหว่างรอ และ markdown ระหว่างสตรีมต้องอ่านรู้เรื่องแม้สัญลักษณ์ยังไม่ปิด
+- ข้อความคำตอบในหน้าแชทเรนเดอร์ markdown ครบ: หัวข้อ, ตัวหนา/เอียง/ขีดฆ่า, inline code และ code block, ลิงก์กดเปิดเบราว์เซอร์, รายการแบบจุด/ตัวเลข/เช็กลิสต์, blockquote, เส้นคั่น และตาราง (รูปใน markdown แสดงเป็นลิงก์กดได้ ยังไม่โหลดภาพฝังในตัว)
 
 Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFactory.kt`):
 
@@ -111,6 +113,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 - Preset ใน Settings: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Ollama (localhost) กดเพิ่ม/แก้ endpoint เองได้ทุกตัว
 - ชนิด native แยกเจ้า: `AnthropicClient` (Messages API) และ `GeminiClient` (generateContent) แยกจาก `OpenAiCompatClient` ที่ใช้ร่วมทุกบริการที่พูดภาษา OpenAI-compatible ได้ (`/chat/completions` + `/models`)
 - ผู้ใช้พิมพ์ base URL / API key / model เองได้ ดึงรายชื่อโมเดลด้วยปุ่ม Fetch models ในตัวแก้ไข provider
+- Reasoning effort ตั้งราย provider ได้ (auto/off/low/medium/high ในตัวแก้ไข provider) และจะถูกส่งเฉพาะเมื่อ `ReasoningSupport` ยืนยันว่า provider/model นั้นรองรับตามชนิด API ของมันเท่านั้น (OpenAI `reasoning_effort`, OpenRouter `reasoning.effort`, Anthropic `thinking.budget_tokens`, Gemini `thinkingConfig`) ห้ามยิงค่าที่ไม่รองรับไปทุกรุ่น
 - API key ทุกตัว (provider และ TinyFish) เก็บใน `settings.json` ที่เก็บส่วนตัวของแอปเท่านั้น **ห้าม log ห้ามฝังใน APK/BuildConfig ห้าม commit**
 
 ## Shell และ chroot-distro บนเครื่องนี้
