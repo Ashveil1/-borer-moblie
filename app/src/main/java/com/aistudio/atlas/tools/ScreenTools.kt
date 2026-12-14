@@ -84,6 +84,10 @@ object UiTreeParser {
 
 private fun screenDir(ctx: ToolContext): File = File(ctx.workspace, ".atlas-screen").apply { mkdirs() }
 
+// Root processes cannot write into this app's sandboxed dirs (SELinux categories),
+// so captures go through /data/local/tmp via shell redirection and are read back by the app.
+private const val TMP_DIR = "/data/local/tmp"
+
 private fun formatAndroidResult(action: String, exitCode: Int, output: String): String =
     buildString {
         appendLine("$action exit=$exitCode")
@@ -97,22 +101,22 @@ class ScreenScreenshotTool : AtlasTool {
         Schemas.obj(buildJsonObject {})
     )
     override suspend fun execute(ctx: ToolContext, args: JsonObject): ToolResult = withContext(Dispatchers.IO) {
-        val dir = screenDir(ctx)
-        val file = File(dir, "screen-" + System.currentTimeMillis() + ".png")
-        val result = ctx.shell.execAndroid("screencap -p " + RootShell.shellQuote(file.absolutePath), timeoutSec = 30)
+        val stamp = System.currentTimeMillis()
+        val tmpFile = File(TMP_DIR, "atlas-screen-$stamp.png")
+        val result = ctx.shell.execAndroid("screencap -p > " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 30)
         if (result.exitCode != 0) {
             return@withContext ToolResult.err("error: screencap failed (exit=${result.exitCode}): ${result.output.take(1500)}")
         }
-        if (!file.isFile) {
-            return@withContext ToolResult.err("error: screencap reported success but no file was created at ${file.absolutePath}")
+        val decoded = BitmapFactory.decodeFile(tmpFile.absolutePath)
+        if (decoded == null) {
+            ctx.shell.execAndroid("rm -f " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 15)
+            return@withContext ToolResult.err("error: screenshot was captured to ${tmpFile.absolutePath} but the app could not read/decode it")
         }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath)
-            ?: return@withContext ToolResult.err("error: screenshot was captured but could not be decoded as an image")
         val width = decoded.width
         val height = decoded.height
         val scaled = if (width > 800) {
             val newHeight = (height * 800 / width).coerceAtLeast(1)
-            BitmapFactory.decodeFile(file.absolutePath)?.let {
+            BitmapFactory.decodeFile(tmpFile.absolutePath)?.let {
                 val bitmap = android.graphics.Bitmap.createScaledBitmap(it, 800, newHeight, true)
                 if (bitmap !== it) it.recycle()
                 bitmap
@@ -125,8 +129,11 @@ class ScreenScreenshotTool : AtlasTool {
         val finalHeight = scaled.height
         if (scaled !== decoded) scaled.recycle()
         decoded.recycle()
+        val savedCopy = File(screenDir(ctx), "screen-$stamp.jpg")
+        runCatching { savedCopy.writeBytes(bytes) }
+        ctx.shell.execAndroid("rm -f " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 15)
         ToolResult(
-            content = "Screenshot ${finalWidth}x${finalHeight} captured and attached for your vision. Saved at .atlas-screen/" + file.name + " in the workspace. Call screen_ui_tree for exact tap coordinates.",
+            content = "Screenshot ${finalWidth}x${finalHeight} captured and attached for your vision. Saved at .atlas-screen/" + savedCopy.name + " in the workspace. Call screen_ui_tree for exact tap coordinates.",
             isError = false,
             images = listOf(ImageAttachment("image/jpeg", Base64.encodeToString(bytes, Base64.NO_WRAP)))
         )
@@ -140,15 +147,19 @@ class ScreenUiTreeTool : AtlasTool {
         Schemas.obj(buildJsonObject {})
     )
     override suspend fun execute(ctx: ToolContext, args: JsonObject): ToolResult = withContext(Dispatchers.IO) {
-        val file = File(screenDir(ctx), "ui-" + System.currentTimeMillis() + ".xml")
-        val result = ctx.shell.execAndroid("uiautomator dump " + RootShell.shellQuote(file.absolutePath), timeoutSec = 30)
+        val tmpFile = File(TMP_DIR, "atlas-ui-" + System.currentTimeMillis() + ".xml")
+        val result = ctx.shell.execAndroid("uiautomator dump /dev/tty > " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 30)
         if (result.exitCode != 0) {
             return@withContext ToolResult.err("error: uiautomator dump failed (exit=${result.exitCode}): ${result.output.take(1500)}")
         }
-        if (!file.isFile) {
-            return@withContext ToolResult.err("error: uiautomator dump reported success but no XML was created")
+        val xml = try {
+            tmpFile.readText()
+        } catch (e: Exception) {
+            ctx.shell.execAndroid("rm -f " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 15)
+            return@withContext ToolResult.err("error: UI hierarchy was dumped but the app could not read it: ${e::class.simpleName}: ${e.message}")
         }
-        val nodes = UiTreeParser.parse(file.readText())
+        ctx.shell.execAndroid("rm -f " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 15)
+        val nodes = UiTreeParser.parse(xml)
         ToolResult.ok(UiTreeParser.format(nodes))
     }
 }
