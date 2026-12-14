@@ -116,7 +116,28 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
                     put("content", JsonPrimitive(message.content))
                 }
             }
-            else -> put("content", JsonPrimitive(message.content))
+            else -> {
+                if (message.images.isEmpty()) {
+                    put("content", JsonPrimitive(message.content))
+                } else {
+                    put("content", JsonArray(buildList {
+                        if (message.content.isNotBlank()) {
+                            add(buildJsonObject {
+                                put("type", JsonPrimitive("text"))
+                                put("text", JsonPrimitive(message.content))
+                            })
+                        }
+                        message.images.forEach { image ->
+                            add(buildJsonObject {
+                                put("type", JsonPrimitive("image_url"))
+                                put("image_url", buildJsonObject {
+                                    put("url", JsonPrimitive("data:" + image.mimeType + ";base64," + image.dataBase64))
+                                })
+                            })
+                        }
+                    }))
+                }
+            }
         }
     }
 

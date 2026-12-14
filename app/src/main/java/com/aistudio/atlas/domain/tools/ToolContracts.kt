@@ -25,6 +25,7 @@ data class ShellResult(
 
 interface ShellRunner {
     suspend fun exec(command: String, workSubdir: String = "", timeoutSec: Int = 120, stdin: String? = null): ShellResult
+    suspend fun execAndroid(command: String, timeoutSec: Int = 30): ShellResult
     suspend fun status(): String
 }
 

@@ -148,7 +148,28 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
                     flushToolResults()
                     out += buildJsonObject {
                         put("role", JsonPrimitive("user"))
-                        put("content", JsonPrimitive(message.content))
+                        if (message.images.isEmpty()) {
+                            put("content", JsonPrimitive(message.content))
+                        } else {
+                            put("content", JsonArray(buildList {
+                                if (message.content.isNotBlank()) {
+                                    add(buildJsonObject {
+                                        put("type", JsonPrimitive("text"))
+                                        put("text", JsonPrimitive(message.content))
+                                    })
+                                }
+                                message.images.forEach { image ->
+                                    add(buildJsonObject {
+                                        put("type", JsonPrimitive("image"))
+                                        put("source", buildJsonObject {
+                                            put("type", JsonPrimitive("base64"))
+                                            put("media_type", JsonPrimitive(image.mimeType))
+                                            put("data", JsonPrimitive(image.dataBase64))
+                                        })
+                                    })
+                                }
+                            }))
+                        }
                     }
                 }
             }

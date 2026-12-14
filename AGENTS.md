@@ -103,6 +103,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 - ตัวช่วยย่อย: `delegate_task` ส่งงานให้ sub-agent บริบทแยก (sub-agent delegate ต่อไม่ได้)
 - Tool สร້າງเอง: `custom_tool_create/list/delete` เก็บสคริปต์ที่ `workspace/.atlas-tools/<name>/` โหลดอัตโนมัติทุกครั้งที่เปิดแอป รับ args เป็น JSON ทาง stdin
 - อุปกรณ์: `time_now`, `calendar_*`, `contacts_*`, `sms_send`, `phone_call`, `open_app`, `torch_set`, `wifi_panel`, `bluetooth_panel`, `device_settings_get/put` (ผ่าน root), `location_current`, `photos_list`, `notification_send`, `reminder_set/list/cancel`
+- ควบคุมหน้าจอ (mobile screen use): `screen_screenshot` (ภาพแนบให้โมเดลเห็นในเทิร์นถัดไป บันทึกในประวัติเฉพาะข้อความแทนภาพ), `screen_ui_tree` (โครงสร้างหน้าจอพร้อมพิกัดแตะกลางเป๊ะ), `screen_tap`, `screen_swipe`, `screen_type`, `screen_keyevent`, `screen_size` ทั้งหมดรันผ่าน Android root shell (`su -c` ตรง ๆ ไม่ผ่าน chroot เพราะคำสั่ง `input`/`screencap`/`uiautomator`/`wm` เป็นของ Android เอง) ส่วน `shell_exec` ฝั่ง Linux ยังคงเส้นทาง chroot เส้นทางเดียวไม่มี fallback เหมือนเดิม
 
 การเพิ่ม tool ใหม่: เขียนคลาส `AtlasTool` (def + execute) แล้วลงทะเบียนใน `ToolFactory.builtinTools()` เท่านั้น ห้ามแก้ registry ตรงจุดอื่น ถ้า tool ต้องใช้สิทธิ์ Android ที่ยังไม่ได้รับ ให้คืน error บอกชื่อสิทธิ์และวิธีไปกดอนุญาตใน Settings ห้ามแกล้งทำสำเร็จ
 
@@ -124,6 +125,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 - Atlas เรียกตรงผ่าน `su` ของแอปเอง (ผู้ใช้ต้องกดอนุญาต Magisk su ให้แอปครั้งแรก) ไม่ผ่าน Termux RunCommandService
 - Debug เชลล์: ปุ่ม Check shell ใน Settings หรือ tool `shell_status` จะรายงาน identity ของ su, ตำแหน่ง binary, รายชื่อ distro ที่ติดตั้ง และผลรันคำสั่งทดสอบใน distro ตามลำดับ
 - บรรทัดฐาน workspace: `Android/data/com.aistudio.atlas.agent/files/workspace` ซึ่ง bind เข้า chroot ที่ path เดียวกันผ่าน android-bind
+- เครื่องมือหน้าจอใช้ `RootShell.execAndroid` (`su -c` ตรงบน Android) แยกจาก `shell_exec` ฝั่ง distro โดยตั้งใจ ไม่นับเป็น fallback ของเชลล์ Linux
 
 ## Debug
 

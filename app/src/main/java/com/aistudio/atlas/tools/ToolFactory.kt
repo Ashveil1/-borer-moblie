@@ -27,7 +27,7 @@ object ToolFactory {
         CustomToolCreateTool(),
         CustomToolListTool(),
         CustomToolDeleteTool()
-    ) + deviceTools()
+    ) + deviceTools() + screenTools()
 
     fun loadCustomTools(workspace: File, registry: ToolRegistry): List<String> {
         val (metas, invalid) = CustomToolStore.loadAll(workspace)

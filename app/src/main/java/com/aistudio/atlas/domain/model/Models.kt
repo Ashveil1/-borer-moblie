@@ -58,12 +58,18 @@ data class ToolCall(
     val arguments: String
 )
 
+data class ImageAttachment(
+    val mimeType: String,
+    val dataBase64: String
+)
+
 data class ChatMessage(
     val role: ChatRole,
     val content: String,
     val toolCallId: String? = null,
     val toolName: String? = null,
-    val toolCalls: List<ToolCall> = emptyList()
+    val toolCalls: List<ToolCall> = emptyList(),
+    val images: List<ImageAttachment> = emptyList()
 )
 
 data class AssistantTurn(
@@ -79,7 +85,8 @@ data class ToolDef(
 
 data class ToolResult(
     val content: String,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val images: List<ImageAttachment> = emptyList()
 ) {
     companion object {
         fun ok(text: String) = ToolResult(text, false)

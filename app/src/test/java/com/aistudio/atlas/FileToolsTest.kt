@@ -111,6 +111,7 @@ class FileToolsTest {
 private object FakeShell : ShellRunner {
     override suspend fun exec(command: String, workSubdir: String, timeoutSec: Int, stdin: String?): ShellResult =
         ShellResult(0, "fake-output", "fake")
+    override suspend fun execAndroid(command: String, timeoutSec: Int): ShellResult = ShellResult(0, "fake-android", "fake")
     override suspend fun status(): String = "fake shell"
 }
 

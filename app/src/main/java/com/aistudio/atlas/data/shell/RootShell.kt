@@ -28,6 +28,12 @@ class RootShell(
             )
         }
 
+    override suspend fun execAndroid(command: String, timeoutSec: Int): ShellResult = withContext(Dispatchers.IO) {
+        val argv = listOf("su", "-c", command)
+        val result = runProcess(argv, null, timeoutSec.coerceIn(5, 600) * 1000L, workspace)
+        ShellResult(result.exitCode, result.output, "android-root", "su -c $command")
+    }
+
     fun startInteractive(command: String, workSubdir: String = ""): Process {
         val cwd = resolveWorkdir(workSubdir)
         val fullCommand = "cd ${shellQuote(cwd.absolutePath)} && $command"

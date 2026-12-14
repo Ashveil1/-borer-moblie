@@ -145,7 +145,19 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
                     flushResponses()
                     out += buildJsonObject {
                         put("role", JsonPrimitive("user"))
-                        put("parts", JsonArray(listOf(buildJsonObject { put("text", JsonPrimitive(message.content)) })))
+                        put("parts", JsonArray(buildList {
+                            if (message.content.isNotBlank()) {
+                                add(buildJsonObject { put("text", JsonPrimitive(message.content)) })
+                            }
+                            message.images.forEach { image ->
+                                add(buildJsonObject {
+                                    put("inlineData", buildJsonObject {
+                                        put("mimeType", JsonPrimitive(image.mimeType))
+                                        put("data", JsonPrimitive(image.dataBase64))
+                                    })
+                                })
+                            }
+                        }))
                     }
                 }
             }

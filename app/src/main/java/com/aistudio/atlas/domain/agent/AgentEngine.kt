@@ -6,6 +6,7 @@ import com.aistudio.atlas.domain.model.ChatMessage
 import com.aistudio.atlas.domain.model.ChatRole
 import com.aistudio.atlas.domain.model.MessageRecord
 import com.aistudio.atlas.domain.model.ProviderConfig
+import com.aistudio.atlas.domain.model.ImageAttachment
 import com.aistudio.atlas.domain.model.ToolCall
 import com.aistudio.atlas.domain.repository.MemoryRepository
 import com.aistudio.atlas.domain.repository.SessionRepository
@@ -76,6 +77,7 @@ class AgentEngine(
                     toolCallsJson = json.encodeToString(turn.toolCalls)
                 )
                 messages += ChatMessage(ChatRole.ASSISTANT, turn.text, toolCalls = turn.toolCalls)
+                val turnImages = mutableListOf<ImageAttachment>()
                 for (call in turn.toolCalls) {
                     events.onToolStart(call.name, call.arguments)
                     debugLog("tool call ${call.name} args=${call.arguments.take(1200)}")
@@ -88,8 +90,13 @@ class AgentEngine(
                         toolCallId = call.id
                     )
                     messages += ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id, toolName = call.name)
+                    turnImages += result.images
                     events.onToolEnd(call.name, result.content.take(800), result.isError)
                     debugLog("tool result ${call.name} error=${result.isError} preview=${result.content.take(500).replace("\n", "\\n")}")
+                }
+                if (turnImages.isNotEmpty()) {
+                    messages += ChatMessage(ChatRole.USER, "[Screenshot]", images = turnImages.toList())
+                    sessions.addMessage(sessionId, ChatRole.USER.wire, "[Screenshot shown to the model this turn; image not stored in history]")
                 }
             }
         } catch (e: CancellationException) {
