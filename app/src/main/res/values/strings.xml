@@ -1,8 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Borer</string>
-    <string name="tab_console">Assistant</string>
-    <string name="tab_sessions">Chats</string>
-    <string name="tab_intel">Notes</string>
-    <string name="tab_lab">Tools</string>
+    <string name="app_name">Atlas</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+    <string name="chat_empty">Ask Atlas to do something: summarize a page, tidy files, search the web, run a command.</string>
+    <string name="message_hint">Message Atlas…</string>
+    <string name="send">Send</string>
+    <string name="stop">Stop</string>
+    <string name="new_chat">New chat</string>
+    <string name="no_sessions">No chats yet. Start one from the Chat tab.</string>
+    <string name="delete">Delete</string>
+    <string name="settings_title">Settings</string>
+    <string name="provider_section">Model provider</string>
+    <string name="search_section">Search and shell</string>
+    <string name="permissions_section">App permissions</string>
+    <string name="tinyfish_key">TinyFish API key</string>
+    <string name="distro">Linux distro (chroot-distro)</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="add_provider">Add provider</string>
+    <string name="fetch_models">Fetch models</string>
+    <string name="active">Active</string>
+    <string name="set_active">Use</string>
+    <string name="api_key">API key</string>
+    <string name="base_url">Base URL</string>
+    <string name="model">Model</string>
+    <string name="provider_name">Name</string>
+    <string name="kind">Type</string>
+    <string name="working">Atlas is working…</string>
+    <string name="grant">Grant</string>
+    <string name="open_app_settings">Open app settings</string>
+    <string name="shell_status">Check shell</string>
+    <string name="delete_provider">Delete provider</string>
+    <string name="search">Search chats</string>
+    <string name="granted">Granted</string>
+    <string name="not_granted">Not granted</string>
+    <string name="cancel">Cancel</string>
 </resources>

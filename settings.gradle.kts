@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Borer"
+rootProject.name = "Atlas"
 include(":app")

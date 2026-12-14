@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Atlas</string>
+    <string name="tab_chat">แชท</string>
+    <string name="tab_history">ประวัติ</string>
+    <string name="tab_settings">ตั้งค่า</string>
+    <string name="chat_empty">สั่งงาน Atlas ได้เลย เช่น สรุปหน้าเว็บ จัดไฟล์ ค้นข้อมูล หรือรันคำสั่ง</string>
+    <string name="message_hint">พิมพ์ข้อความถึง Atlas…</string>
+    <string name="send">ส่ง</string>
+    <string name="stop">หยุด</string>
+    <string name="new_chat">แชทใหม่</string>
+    <string name="no_sessions">ยังไม่มีแชท เริ่มแชทใหม่ได้จากแท็บแชท</string>
+    <string name="delete">ลบ</string>
+    <string name="settings_title">ตั้งค่า</string>
+    <string name="provider_section">ผู้ให้บริการโมเดล</string>
+    <string name="search_section">ค้นเว็บและเชลล์</string>
+    <string name="permissions_section">สิทธิ์ของแอป</string>
+    <string name="tinyfish_key">คีย์ TinyFish</string>
+    <string name="distro">ดิสโทร Linux (chroot-distro)</string>
+    <string name="save">บันทึก</string>
+    <string name="saved">บันทึกแล้ว</string>
+    <string name="add_provider">เพิ่มผู้ให้บริการ</string>
+    <string name="fetch_models">ดึงรายชื่อโมเดล</string>
+    <string name="active">ใช้งานอยู่</string>
+    <string name="set_active">ใช้ตัวนี้</string>
+    <string name="api_key">คีย์ API</string>
+    <string name="base_url">ที่อยู่เซิร์ฟเวอร์ (Base URL)</string>
+    <string name="model">โมเดล</string>
+    <string name="provider_name">ชื่อ</string>
+    <string name="kind">ชนิด</string>
+    <string name="working">Atlas กำลังทำงาน…</string>
+    <string name="grant">ขอสิทธิ์</string>
+    <string name="open_app_settings">เปิดหน้าตั้งค่าแอป</string>
+    <string name="shell_status">ตรวจเชลล์</string>
+    <string name="delete_provider">ลบผู้ให้บริการ</string>
+    <string name="search">ค้นหาแชท</string>
+    <string name="granted">ได้รับสิทธิ์แล้ว</string>
+    <string name="not_granted">ยังไม่ได้ขอสิทธิ์</string>
+    <string name="cancel">ยกเลิก</string>
+</resources>

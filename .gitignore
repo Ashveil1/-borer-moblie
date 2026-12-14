@@ -1,6 +1,13 @@
 .env
+local.properties
 node_modules/
 runs/
 tmp/
 dist/
 *.log
+.gradle/
+.kotlin/
+build/
+app/build/
+debug.keystore
+*.keystore
