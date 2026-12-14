@@ -2,13 +2,17 @@ package com.aistudio.atlas.data.provider
 
 import com.aistudio.atlas.domain.agent.LlmClient
 import com.aistudio.atlas.domain.agent.ProviderException
+import com.aistudio.atlas.domain.agent.StreamDelta
+import com.aistudio.atlas.domain.agent.ToolCallDelta
 import com.aistudio.atlas.domain.model.AssistantTurn
 import com.aistudio.atlas.domain.model.ChatMessage
 import com.aistudio.atlas.domain.model.ChatRole
 import com.aistudio.atlas.domain.model.ProviderConfig
-import com.aistudio.atlas.domain.model.ToolCall
 import com.aistudio.atlas.domain.model.ToolDef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -27,36 +31,23 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
 
     private fun base(): String = ProviderHttp.baseUrl(config.baseUrl)
 
-    override suspend fun complete(messages: List<ChatMessage>, tools: List<ToolDef>): AssistantTurn =
-        withContext(Dispatchers.IO) {
-            if (base().isEmpty()) throw ProviderException("OpenAI-compatible base URL is empty for provider '${config.name}'")
-            if (config.model.isBlank()) throw ProviderException("Model is empty for provider '${config.name}' - fetch models or type one in Settings")
-            val body = buildJsonObject {
-                put("model", JsonPrimitive(config.model))
-                put("messages", JsonArray(messages.map { toWire(it) }))
-                if (tools.isNotEmpty()) {
-                    put("tools", JsonArray(tools.map { def ->
-                        buildJsonObject {
-                            put("type", JsonPrimitive("function"))
-                            put("function", buildJsonObject {
-                                put("name", JsonPrimitive(def.name))
-                                put("description", JsonPrimitive(def.description))
-                                put("parameters", def.parameters)
-                            })
-                        }
-                    }))
-                    put("tool_choice", JsonPrimitive("auto"))
-                }
-            }.toString()
-            val requestBuilder = Request.Builder()
-                .url(base() + "/chat/completions")
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .post(body.toRequestBody("application/json".toMediaType()))
-            applyHeaders(requestBuilder)
-            val text = ProviderHttp.executeText("OpenAI-compatible (${config.name})", requestBuilder.build())
-            parseResponse(text)
+    override fun stream(messages: List<ChatMessage>, tools: List<ToolDef>): Flow<StreamDelta> = flow {
+        if (base().isEmpty()) throw ProviderException("OpenAI-compatible base URL is empty for provider '${config.name}'")
+        if (config.model.isBlank()) throw ProviderException("Model is empty for provider '${config.name}' - fetch models or type one in Settings")
+        val body = buildBody(messages, tools)
+        val builder = Request.Builder()
+            .url(base() + "/chat/completions")
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .post(body.toRequestBody("application/json".toMediaType()))
+        applyHeaders(builder)
+        val response = ProviderHttp.openStream("OpenAI-compatible (${config.name})", builder.build())
+        response.use { resp ->
+            for (data in ProviderHttp.sseDataLines(resp)) {
+                parseStreamData(data)?.let { emit(it) }
+            }
         }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         if (base().isEmpty()) throw ProviderException("Base URL is empty for provider '${config.name}'")
@@ -65,6 +56,33 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
         val text = ProviderHttp.executeText("OpenAI-compatible models (${config.name})", builder.build())
         parseModelList(text)
     }
+
+    private fun buildBody(messages: List<ChatMessage>, tools: List<ToolDef>): String = buildJsonObject {
+        put("model", JsonPrimitive(config.model))
+        put("stream", JsonPrimitive(true))
+        put("messages", JsonArray(messages.map { toWire(it) }))
+        if (tools.isNotEmpty()) {
+            put("tools", JsonArray(tools.map { def ->
+                buildJsonObject {
+                    put("type", JsonPrimitive("function"))
+                    put("function", buildJsonObject {
+                        put("name", JsonPrimitive(def.name))
+                        put("description", JsonPrimitive(def.description))
+                        put("parameters", def.parameters)
+                    })
+                }
+            }))
+            put("tool_choice", JsonPrimitive("auto"))
+        }
+        if (ReasoningSupport.supports(config)) {
+            val effort = config.reasoningEffort.trim().lowercase()
+            if (base().contains("openrouter.ai")) {
+                put("reasoning", buildJsonObject { put("effort", JsonPrimitive(effort)) })
+            } else {
+                put("reasoning_effort", JsonPrimitive(effort))
+            }
+        }
+    }.toString()
 
     private fun applyHeaders(builder: Request.Builder) {
         if (config.apiKey.isNotBlank()) builder.header("Authorization", "Bearer " + config.apiKey.trim())
@@ -101,39 +119,43 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
     }
 
     companion object {
-        fun parseResponse(body: String): AssistantTurn {
+        fun parseStreamData(data: String): StreamDelta? {
+            val clean = data.trim()
+            if (clean.isEmpty() || clean == "[DONE]") return null
             val root = try {
-                ProviderHttp.json.parseToJsonElement(body).jsonObject
+                ProviderHttp.json.parseToJsonElement(clean).jsonObject
             } catch (e: Exception) {
-                throw ProviderException("OpenAI-compatible response was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(body)}")
+                throw ProviderException("OpenAI-compatible stream chunk was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(clean)}")
             }
             val error = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
             if (!error.isNullOrBlank()) throw ProviderException("OpenAI-compatible error: $error")
-            val choices = root["choices"]?.jsonArray ?: throw ProviderException("OpenAI-compatible response has no choices: ${ProviderHttp.excerpt(body)}")
-            val message = choices.firstOrNull()?.jsonObject?.get("message")?.jsonObject
-                ?: throw ProviderException("OpenAI-compatible response has no message: ${ProviderHttp.excerpt(body)}")
-            val text = when (val content = message["content"]) {
+            val delta = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject ?: return null
+            val text = when (val content = delta["content"]) {
                 is JsonPrimitive -> content.content.takeIf { it != "null" }.orEmpty()
                 is JsonArray -> content.mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.content }.joinToString("")
                 else -> ""
             }
-            val toolCalls = mutableListOf<ToolCall>()
-            val callsArray = message["tool_calls"] as? JsonArray
-            callsArray?.forEachIndexed { index, element ->
+            val calls = mutableListOf<ToolCallDelta>()
+            val callsArray = delta["tool_calls"] as? JsonArray
+            callsArray?.forEachIndexed { position, element ->
                 val call = element.jsonObject
                 val function = call["function"]?.jsonObject
-                val name = function?.get("name")?.jsonPrimitive?.content.orEmpty()
-                if (name.isEmpty()) return@forEachIndexed
+                val index = call["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: position
                 val argsElement = function?.get("arguments")
-                val arguments = when (argsElement) {
+                val argumentsDelta = when (argsElement) {
                     is JsonPrimitive -> argsElement.content
-                    null, is JsonNull -> "{}"
+                    null, is JsonNull -> ""
                     else -> argsElement.toString()
                 }
-                val id = call["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "call_$index"
-                toolCalls += ToolCall(id, name, arguments)
+                calls += ToolCallDelta(
+                    index = index,
+                    id = call["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                    name = function?.get("name")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                    argumentsDelta = argumentsDelta
+                )
             }
-            return AssistantTurn(text.trim(), toolCalls)
+            if (text.isEmpty() && calls.isEmpty()) return null
+            return StreamDelta(text, calls)
         }
 
         fun parseModelList(body: String): List<String> {

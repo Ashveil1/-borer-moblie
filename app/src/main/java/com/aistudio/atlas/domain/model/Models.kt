@@ -17,6 +17,7 @@ data class ProviderConfig(
     val baseUrl: String,
     val apiKey: String = "",
     val model: String = "",
+    val reasoningEffort: String = "auto",
     val headers: Map<String, String> = emptyMap()
 )
 

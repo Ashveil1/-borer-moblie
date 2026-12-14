@@ -2,19 +2,21 @@ package com.aistudio.atlas.data.provider
 
 import com.aistudio.atlas.domain.agent.LlmClient
 import com.aistudio.atlas.domain.agent.ProviderException
-import com.aistudio.atlas.domain.model.AssistantTurn
+import com.aistudio.atlas.domain.agent.StreamDelta
+import com.aistudio.atlas.domain.agent.ToolCallDelta
 import com.aistudio.atlas.domain.model.ChatMessage
 import com.aistudio.atlas.domain.model.ChatRole
 import com.aistudio.atlas.domain.model.ProviderConfig
-import com.aistudio.atlas.domain.model.ToolCall
 import com.aistudio.atlas.domain.model.ToolDef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -27,43 +29,27 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
 
     private fun base(): String = ProviderHttp.baseUrl(config.baseUrl)
 
-    override suspend fun complete(messages: List<ChatMessage>, tools: List<ToolDef>): AssistantTurn =
-        withContext(Dispatchers.IO) {
-            if (base().isEmpty()) throw ProviderException("Gemini base URL is empty")
-            if (config.model.isBlank()) throw ProviderException("Model is empty for Gemini provider '${config.name}'")
-            val system = messages.filter { it.role == ChatRole.SYSTEM }.joinToString("\n\n") { it.content }.trim()
-            val body = buildJsonObject {
-                if (system.isNotEmpty()) {
-                    put("systemInstruction", buildJsonObject {
-                        put("parts", JsonArray(listOf(buildJsonObject { put("text", JsonPrimitive(system)) })))
-                    })
-                }
-                put("contents", JsonArray(toWireContents(messages.filter { it.role != ChatRole.SYSTEM })))
-                if (tools.isNotEmpty()) {
-                    put("tools", JsonArray(listOf(buildJsonObject {
-                        put("functionDeclarations", JsonArray(tools.map { def ->
-                            buildJsonObject {
-                                put("name", JsonPrimitive(def.name))
-                                put("description", JsonPrimitive(def.description))
-                                put("parameters", def.parameters)
-                            }
-                        }))
-                    })))
-                    put("toolConfig", buildJsonObject {
-                        put("functionCallingConfig", buildJsonObject { put("mode", JsonPrimitive("AUTO")) })
-                    })
-                }
-            }.toString()
-            val modelPath = URLEncoder.encode(config.model.trim(), "UTF-8").replace("+", "%20")
-            val builder = Request.Builder()
-                .url(base() + "/models/" + modelPath + ":generateContent")
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .post(body.toRequestBody("application/json".toMediaType()))
-            applyHeaders(builder)
-            val text = ProviderHttp.executeText("Gemini (${config.name})", builder.build())
-            parseResponse(text)
+    override fun stream(messages: List<ChatMessage>, tools: List<ToolDef>): Flow<StreamDelta> = flow {
+        if (base().isEmpty()) throw ProviderException("Gemini base URL is empty")
+        if (config.model.isBlank()) throw ProviderException("Model is empty for Gemini provider '${config.name}'")
+        val body = buildBody(messages, tools)
+        val modelPath = URLEncoder.encode(config.model.trim(), "UTF-8").replace("+", "%20")
+        val builder = Request.Builder()
+            .url(base() + "/models/" + modelPath + ":streamGenerateContent?alt=sse")
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .post(body.toRequestBody("application/json".toMediaType()))
+        applyHeaders(builder)
+        val response = ProviderHttp.openStream("Gemini (${config.name})", builder.build())
+        response.use { resp ->
+            var nextToolIndex = 0
+            for (data in ProviderHttp.sseDataLines(resp)) {
+                val (delta, updatedIndex) = parseStreamData(data, nextToolIndex)
+                nextToolIndex = updatedIndex
+                delta?.let { emit(it) }
+            }
         }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         if (base().isEmpty()) throw ProviderException("Gemini base URL is empty")
@@ -71,6 +57,36 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
         applyHeaders(builder)
         val text = ProviderHttp.executeText("Gemini models (${config.name})", builder.build())
         parseModelList(text)
+    }
+
+    private fun buildBody(messages: List<ChatMessage>, tools: List<ToolDef>): String {
+        val system = messages.filter { it.role == ChatRole.SYSTEM }.joinToString("\n\n") { it.content }.trim()
+        val thinking = ReasoningSupport.geminiThinking(config)
+        return buildJsonObject {
+            if (system.isNotEmpty()) {
+                put("systemInstruction", buildJsonObject {
+                    put("parts", JsonArray(listOf(buildJsonObject { put("text", JsonPrimitive(system)) })))
+                })
+            }
+            put("contents", JsonArray(toWireContents(messages.filter { it.role != ChatRole.SYSTEM })))
+            if (thinking != null) {
+                put("generationConfig", buildJsonObject { put("thinkingConfig", thinking) })
+            }
+            if (tools.isNotEmpty()) {
+                put("tools", JsonArray(listOf(buildJsonObject {
+                    put("functionDeclarations", JsonArray(tools.map { def ->
+                        buildJsonObject {
+                            put("name", JsonPrimitive(def.name))
+                            put("description", JsonPrimitive(def.description))
+                            put("parameters", def.parameters)
+                        }
+                    }))
+                })))
+                put("toolConfig", buildJsonObject {
+                    put("functionCallingConfig", buildJsonObject { put("mode", JsonPrimitive("AUTO")) })
+                })
+            }
+        }.toString()
     }
 
     private fun applyHeaders(builder: Request.Builder) {
@@ -137,34 +153,42 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
     }
 
     companion object {
-        fun parseResponse(body: String): AssistantTurn {
+        fun parseStreamData(data: String, nextToolIndex: Int = 0): Pair<StreamDelta?, Int> {
+            val clean = data.trim()
+            if (clean.isEmpty()) return null to nextToolIndex
             val root = try {
-                ProviderHttp.json.parseToJsonElement(body).jsonObject
+                ProviderHttp.json.parseToJsonElement(clean).jsonObject
             } catch (e: Exception) {
-                throw ProviderException("Gemini response was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(body)}")
+                throw ProviderException("Gemini stream chunk was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(clean)}")
             }
             val errorMessage = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
             if (!errorMessage.isNullOrBlank()) throw ProviderException("Gemini error: $errorMessage")
-            val candidates = root["candidates"] as? JsonArray
-                ?: throw ProviderException("Gemini response has no candidates: ${ProviderHttp.excerpt(body)}")
+            val candidates = root["candidates"] as? JsonArray ?: return null to nextToolIndex
             val parts = candidates.firstOrNull()?.jsonObject
                 ?.get("content")?.jsonObject
-                ?.get("parts") as? JsonArray
-                ?: return AssistantTurn("")
+                ?.get("parts") as? JsonArray ?: return null to nextToolIndex
             val texts = mutableListOf<String>()
-            val calls = mutableListOf<ToolCall>()
-            parts.forEachIndexed { index, element ->
+            val calls = mutableListOf<ToolCallDelta>()
+            var toolIndex = nextToolIndex
+            parts.forEach { element ->
                 val part = element.jsonObject
-                part["text"]?.jsonPrimitive?.content?.let { if (it.isNotBlank()) texts += it }
+                val isThought = part["thought"]?.jsonPrimitive?.content == "true"
+                if (!isThought) {
+                    part["text"]?.jsonPrimitive?.content?.let { if (it.isNotEmpty()) texts += it }
+                }
                 val functionCall = part["functionCall"]?.jsonObject
                 if (functionCall != null) {
                     val name = functionCall["name"]?.jsonPrimitive?.content.orEmpty()
-                    val args = functionCall["args"]?.toString() ?: "{}"
-                    val id = functionCall["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "gemini_" + index
-                    if (name.isNotEmpty()) calls += ToolCall(id, name, args)
+                    if (name.isNotEmpty()) {
+                        val args = functionCall["args"]?.toString() ?: "{}"
+                        val id = functionCall["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: ("gemini_" + toolIndex)
+                        calls += ToolCallDelta(index = toolIndex, id = id, name = name, argumentsDelta = args)
+                        toolIndex++
+                    }
                 }
             }
-            return AssistantTurn(texts.joinToString("").trim(), calls)
+            val delta = if (texts.isEmpty() && calls.isEmpty()) null else StreamDelta(texts.joinToString(""), calls)
+            return delta to toolIndex
         }
 
         fun parseModelList(body: String): List<String> {

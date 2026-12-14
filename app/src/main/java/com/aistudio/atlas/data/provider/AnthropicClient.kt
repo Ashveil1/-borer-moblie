@@ -2,19 +2,21 @@ package com.aistudio.atlas.data.provider
 
 import com.aistudio.atlas.domain.agent.LlmClient
 import com.aistudio.atlas.domain.agent.ProviderException
-import com.aistudio.atlas.domain.model.AssistantTurn
+import com.aistudio.atlas.domain.agent.StreamDelta
+import com.aistudio.atlas.domain.agent.ToolCallDelta
 import com.aistudio.atlas.domain.model.ChatMessage
 import com.aistudio.atlas.domain.model.ChatRole
 import com.aistudio.atlas.domain.model.ProviderConfig
-import com.aistudio.atlas.domain.model.ToolCall
 import com.aistudio.atlas.domain.model.ToolDef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -26,37 +28,24 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
 
     private fun base(): String = ProviderHttp.baseUrl(config.baseUrl)
 
-    override suspend fun complete(messages: List<ChatMessage>, tools: List<ToolDef>): AssistantTurn =
-        withContext(Dispatchers.IO) {
-            if (base().isEmpty()) throw ProviderException("Anthropic base URL is empty")
-            if (config.model.isBlank()) throw ProviderException("Model is empty for Anthropic provider '${config.name}'")
-            val system = messages.filter { it.role == ChatRole.SYSTEM }.joinToString("\n\n") { it.content }.trim()
-            val wireMessages = toWireMessages(messages.filter { it.role != ChatRole.SYSTEM })
-            val body = buildJsonObject {
-                put("model", JsonPrimitive(config.model))
-                put("max_tokens", JsonPrimitive(8192))
-                if (system.isNotEmpty()) put("system", JsonPrimitive(system))
-                put("messages", JsonArray(wireMessages))
-                if (tools.isNotEmpty()) {
-                    put("tools", JsonArray(tools.map { def ->
-                        buildJsonObject {
-                            put("name", JsonPrimitive(def.name))
-                            put("description", JsonPrimitive(def.description))
-                            put("input_schema", def.parameters)
-                        }
-                    }))
-                }
-            }.toString()
-            val builder = Request.Builder()
-                .url(base() + "/messages")
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .header("anthropic-version", "2023-06-01")
-                .post(body.toRequestBody("application/json".toMediaType()))
-            applyHeaders(builder)
-            val text = ProviderHttp.executeText("Anthropic (${config.name})", builder.build())
-            parseResponse(text)
+    override fun stream(messages: List<ChatMessage>, tools: List<ToolDef>): Flow<StreamDelta> = flow {
+        if (base().isEmpty()) throw ProviderException("Anthropic base URL is empty")
+        if (config.model.isBlank()) throw ProviderException("Model is empty for Anthropic provider '${config.name}'")
+        val body = buildBody(messages, tools)
+        val builder = Request.Builder()
+            .url(base() + "/messages")
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .header("anthropic-version", "2023-06-01")
+            .post(body.toRequestBody("application/json".toMediaType()))
+        applyHeaders(builder)
+        val response = ProviderHttp.openStream("Anthropic (${config.name})", builder.build())
+        response.use { resp ->
+            for (data in ProviderHttp.sseDataLines(resp)) {
+                parseStreamEvent(data)?.let { emit(it) }
+            }
         }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         if (base().isEmpty()) throw ProviderException("Anthropic base URL is empty")
@@ -67,6 +56,35 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
         applyHeaders(builder)
         val text = ProviderHttp.executeText("Anthropic models (${config.name})", builder.build())
         parseModelList(text)
+    }
+
+    private fun buildBody(messages: List<ChatMessage>, tools: List<ToolDef>): String {
+        val budget = ReasoningSupport.anthropicBudget(config)
+        val maxTokens = if (budget != null) maxOf(8192, budget + 1024) else 8192
+        val system = messages.filter { it.role == ChatRole.SYSTEM }.joinToString("\n\n") { it.content }.trim()
+        val wireMessages = toWireMessages(messages.filter { it.role != ChatRole.SYSTEM })
+        return buildJsonObject {
+            put("model", JsonPrimitive(config.model))
+            put("max_tokens", JsonPrimitive(maxTokens))
+            put("stream", JsonPrimitive(true))
+            if (system.isNotEmpty()) put("system", JsonPrimitive(system))
+            if (budget != null) {
+                put("thinking", buildJsonObject {
+                    put("type", JsonPrimitive("enabled"))
+                    put("budget_tokens", JsonPrimitive(budget))
+                })
+            }
+            put("messages", JsonArray(wireMessages))
+            if (tools.isNotEmpty()) {
+                put("tools", JsonArray(tools.map { def ->
+                    buildJsonObject {
+                        put("name", JsonPrimitive(def.name))
+                        put("description", JsonPrimitive(def.description))
+                        put("input_schema", def.parameters)
+                    }
+                }))
+            }
+        }.toString()
     }
 
     private fun applyHeaders(builder: Request.Builder) {
@@ -138,31 +156,55 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
     }
 
     companion object {
-        fun parseResponse(body: String): AssistantTurn {
+        fun parseStreamEvent(data: String): StreamDelta? {
+            val clean = data.trim()
+            if (clean.isEmpty()) return null
             val root = try {
-                ProviderHttp.json.parseToJsonElement(body).jsonObject
+                ProviderHttp.json.parseToJsonElement(clean).jsonObject
             } catch (e: Exception) {
-                throw ProviderException("Anthropic response was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(body)}")
+                throw ProviderException("Anthropic stream event was not valid JSON: ${e.message ?: e::class.simpleName}: ${ProviderHttp.excerpt(clean)}")
             }
-            val errorMessage = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
-            if (!errorMessage.isNullOrBlank()) throw ProviderException("Anthropic error: $errorMessage")
-            val content = root["content"] as? JsonArray
-                ?: throw ProviderException("Anthropic response has no content blocks: ${ProviderHttp.excerpt(body)}")
-            val texts = mutableListOf<String>()
-            val calls = mutableListOf<ToolCall>()
-            content.forEach { element ->
-                val block = element.jsonObject
-                when (block["type"]?.jsonPrimitive?.content) {
-                    "text" -> block["text"]?.jsonPrimitive?.content?.let { if (it.isNotBlank()) texts += it }
-                    "tool_use" -> {
-                        val name = block["name"]?.jsonPrimitive?.content.orEmpty()
-                        val id = block["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "call_${calls.size}"
-                        val input = block["input"]?.toString() ?: "{}"
-                        if (name.isNotEmpty()) calls += ToolCall(id, name, input)
+            val type = root["type"]?.jsonPrimitive?.content.orEmpty()
+            if (type == "error") {
+                val message = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
+                throw ProviderException("Anthropic stream error: ${message ?: ProviderHttp.excerpt(clean)}")
+            }
+            val index = root["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+            return when (type) {
+                "content_block_start" -> {
+                    val block = root["content_block"]?.jsonObject
+                    if (block?.get("type")?.jsonPrimitive?.content == "tool_use") {
+                        StreamDelta(
+                            toolCalls = listOf(
+                                ToolCallDelta(
+                                    index = index,
+                                    id = block["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                                    name = block["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+                                    argumentsDelta = ""
+                                )
+                            )
+                        )
+                    } else {
+                        null
                     }
                 }
+                "content_block_delta" -> {
+                    val delta = root["delta"]?.jsonObject
+                    when (delta?.get("type")?.jsonPrimitive?.content) {
+                        "text_delta" -> StreamDelta(textDelta = delta["text"]?.jsonPrimitive?.content.orEmpty())
+                        "input_json_delta" -> StreamDelta(
+                            toolCalls = listOf(
+                                ToolCallDelta(
+                                    index = index,
+                                    argumentsDelta = delta["partial_json"]?.jsonPrimitive?.content.orEmpty()
+                                )
+                            )
+                        )
+                        else -> null
+                    }
+                }
+                else -> null
             }
-            return AssistantTurn(texts.joinToString("").trim(), calls)
         }
 
         fun parseModelList(body: String): List<String> {

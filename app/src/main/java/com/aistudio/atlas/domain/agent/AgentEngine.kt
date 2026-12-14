@@ -23,7 +23,8 @@ import java.util.Locale
 data class EngineEvents(
     val onToolStart: (name: String, arguments: String) -> Unit = { _, _ -> },
     val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
-    val onAssistant: (text: String) -> Unit = {}
+    val onAssistant: (text: String) -> Unit = {},
+    val onAssistantDelta: (fullTextSoFar: String) -> Unit = {}
 )
 
 class AgentEngine(
@@ -56,7 +57,7 @@ class AgentEngine(
         try {
             while (true) {
                 debugLog("turn start messages=${messages.size} tools=${registry.defs().size}")
-                val turn: AssistantTurn = client.complete(messages, registry.defs())
+                val turn: AssistantTurn = collectTurn(client, messages, events)
                 debugLog("turn done textChars=${turn.text.length} toolCalls=${turn.toolCalls.map { it.name }}")
                 if (turn.toolCalls.isEmpty()) {
                     val finalText = turn.text.ifBlank { "(Atlas returned an empty response. Try again or check the provider/model in Settings.)" }
@@ -116,7 +117,7 @@ class AgentEngine(
         try {
             while (true) {
                 debugLog("subagent turn start messages=${messages.size}")
-                val turn = client.complete(messages, registry.defs())
+                val turn = collectTurn(client, messages, null)
                 if (turn.toolCalls.isEmpty()) {
                     return turn.text.ifBlank { "(subagent finished with no text output)" }
                 }
@@ -133,6 +134,32 @@ class AgentEngine(
             debugLog("subagent failed ${e::class.simpleName}: ${e.message}")
             return "error: subagent failed: ${e.message ?: e::class.simpleName}"
         }
+    }
+
+    private class ToolBuilder(var id: String?, var name: String?) {
+        val args = StringBuilder()
+        fun toToolCall(index: Int): ToolCall = ToolCall(id ?: "call_$index", name.orEmpty(), args.toString().ifBlank { "{}" })
+    }
+
+    private suspend fun collectTurn(client: LlmClient, messages: List<ChatMessage>, events: EngineEvents?): AssistantTurn {
+        val text = StringBuilder()
+        val builders = linkedMapOf<Int, ToolBuilder>()
+        client.stream(messages, registry.defs()).collect { delta ->
+            if (delta.textDelta.isNotEmpty()) {
+                text.append(delta.textDelta)
+                events?.onAssistantDelta(text.toString())
+            }
+            for (call in delta.toolCalls) {
+                val builder = builders.getOrPut(call.index) { ToolBuilder(call.id, call.name) }
+                if (!call.id.isNullOrBlank()) builder.id = call.id
+                if (!call.name.isNullOrBlank()) builder.name = call.name
+                if (call.argumentsDelta.isNotEmpty()) builder.args.append(call.argumentsDelta)
+            }
+        }
+        val calls = builders.entries.sortedBy { it.key }.mapNotNull { (index, builder) ->
+            if (builder.name.isNullOrBlank()) null else builder.toToolCall(index)
+        }
+        return AssistantTurn(text.toString().trim(), calls)
     }
 
     private suspend fun buildSystemPrompt(userText: String, settings: AppSettings): String {

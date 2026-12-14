@@ -33,6 +33,30 @@ object ProviderHttp {
         }
     }
 
+    fun openStream(label: String, request: Request): okhttp3.Response {
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: Exception) {
+            throw ProviderException("$label stream request failed: ${e::class.simpleName}: ${e.message ?: "unknown error"}")
+        }
+        if (!response.isSuccessful) {
+            val body = response.body?.string().orEmpty()
+            response.close()
+            throw ProviderException("$label HTTP ${response.code}: ${body.take(1200).ifBlank { "(empty body)" }}")
+        }
+        return response
+    }
+
+    fun sseDataLines(response: okhttp3.Response): Sequence<String> = sequence {
+        val source = response.body?.source() ?: return@sequence
+        while (true) {
+            val line = source.readUtf8Line() ?: break
+            if (line.startsWith("data:")) {
+                yield(line.removePrefix("data:").trim())
+            }
+        }
+    }
+
     fun baseUrl(raw: String): String = raw.trim().trimEnd('/')
 
     fun parseArgsObject(arguments: String): JsonObject {

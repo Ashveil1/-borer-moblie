@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aistudio.atlas.R
 import com.aistudio.atlas.domain.model.ProviderConfig
+import com.aistudio.atlas.data.provider.ReasoningSupport
 import com.aistudio.atlas.domain.model.ProviderKind
 import com.aistudio.atlas.presentation.AtlasViewModel
 import java.util.UUID
@@ -52,6 +54,7 @@ fun ProviderEditorDialog(
     var baseUrl by remember(initial?.id) { mutableStateOf(initial?.baseUrl.orEmpty()) }
     var apiKey by remember(initial?.id) { mutableStateOf(initial?.apiKey.orEmpty()) }
     var model by remember(initial?.id) { mutableStateOf(initial?.model.orEmpty()) }
+    var reasoningEffort by remember(initial?.id) { mutableStateOf(initial?.reasoningEffort ?: "auto") }
     var models by remember(initial?.id) { mutableStateOf<List<String>>(emptyList()) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -62,7 +65,8 @@ fun ProviderEditorDialog(
         kind = kind,
         baseUrl = baseUrl.trim(),
         apiKey = apiKey.trim(),
-        model = model.trim()
+        model = model.trim(),
+        reasoningEffort = reasoningEffort.trim().lowercase()
     )
 
     AlertDialog(
@@ -88,6 +92,29 @@ fun ProviderEditorDialog(
                             label = { Text(entry.label) }
                         )
                     }
+                }
+                Text(
+                    text = if (isThai) "ความพยายามในการคิด" else "Reasoning effort",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    ReasoningSupport.efforts.forEach { effort ->
+                        FilterChip(
+                            selected = reasoningEffort == effort,
+                            onClick = { reasoningEffort = effort },
+                            label = { Text(effort) }
+                        )
+                    }
+                }
+                if (reasoningEffort != "auto" && reasoningEffort != "off" && !ReasoningSupport.supports(currentConfig())) {
+                    Text(
+                        text = if (isThai) "โมเดลนี้ไม่รองรับ reasoning effort ค่านี้จะถูกข้าม" else "This provider/model does not accept reasoning effort; it will be ignored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 EditorField(baseUrl, { baseUrl = it }, stringResource(R.string.base_url))
                 EditorField(apiKey, { apiKey = it }, stringResource(R.string.api_key), password = true)

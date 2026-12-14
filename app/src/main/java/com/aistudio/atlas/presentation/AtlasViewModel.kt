@@ -25,6 +25,7 @@ data class ChatUiState(
     val messages: List<MessageRecord> = emptyList(),
     val sessions: List<Session> = emptyList(),
     val busy: Boolean = false,
+    val streamingText: String = "",
     val status: String = "",
     val error: String? = null
 )
@@ -82,21 +83,25 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         if (clean.isEmpty() || _state.value.busy) return
         runJob = viewModelScope.launch {
             val sessionId = ensureSession(clean)
-            _state.update { it.copy(busy = true, status = "working", error = null) }
+            _state.update { it.copy(busy = true, streamingText = "", status = "working", error = null) }
             try {
                 container.engine.run(
                     sessionId = sessionId,
                     userText = clean,
                     events = EngineEvents(
                         onToolStart = { name, _ ->
-                            _state.update { it.copy(status = name) }
+                            _state.update { it.copy(status = name, streamingText = "") }
                         },
                         onToolEnd = { name, _, isError ->
                             _state.update { it.copy(status = if (isError) "$name (error)" else name) }
                             viewModelScope.launch { reloadMessages(sessionId) }
                         },
                         onAssistant = {
+                            _state.update { it.copy(streamingText = "") }
                             viewModelScope.launch { reloadMessages(sessionId) }
+                        },
+                        onAssistantDelta = { fullText ->
+                            _state.update { it.copy(streamingText = fullText) }
                         }
                     )
                 )
@@ -105,7 +110,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: e::class.simpleName, status = "") }
             } finally {
-                _state.update { it.copy(busy = false, status = "") }
+                _state.update { it.copy(busy = false, streamingText = "", status = "") }
                 reloadSessions()
                 reloadMessages(sessionId)
             }
