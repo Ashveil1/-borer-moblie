@@ -1,0 +1,204 @@
+package com.aistudio.atlas.domain.agent
+
+import com.aistudio.atlas.domain.model.AppSettings
+import com.aistudio.atlas.domain.model.AssistantTurn
+import com.aistudio.atlas.domain.model.ChatMessage
+import com.aistudio.atlas.domain.model.ChatRole
+import com.aistudio.atlas.domain.model.MessageRecord
+import com.aistudio.atlas.domain.model.ProviderConfig
+import com.aistudio.atlas.domain.model.ToolCall
+import com.aistudio.atlas.domain.repository.MemoryRepository
+import com.aistudio.atlas.domain.repository.SessionRepository
+import com.aistudio.atlas.domain.repository.SkillRepository
+import com.aistudio.atlas.domain.repository.TaskRepository
+import com.aistudio.atlas.domain.tools.ToolContext
+import com.aistudio.atlas.domain.tools.ToolRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class EngineEvents(
+    val onToolStart: (name: String, arguments: String) -> Unit = { _, _ -> },
+    val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
+    val onAssistant: (text: String) -> Unit = {}
+)
+
+class AgentEngine(
+    private val sessions: SessionRepository,
+    private val memory: MemoryRepository,
+    private val tasks: TaskRepository,
+    private val skills: SkillRepository,
+    private val settingsProvider: () -> AppSettings,
+    private val clientFactory: (ProviderConfig) -> LlmClient,
+    private val registry: ToolRegistry,
+    private val contextFactory: (isSubagent: Boolean, delegate: suspend (String) -> String) -> ToolContext,
+    private val debugLog: (String) -> Unit = {}
+) {
+
+    suspend fun run(sessionId: Long, userText: String, events: EngineEvents = EngineEvents()) {
+        val settings = settingsProvider()
+        val provider = settings.activeProvider()
+            ?: throw ProviderException("No model provider is selected. Open Settings > Model provider, add one, paste its API key, pick a model, then send again.")
+        val client = clientFactory(provider)
+        val history = sessions.sessionMessages(sessionId).map { it.toChatMessage() }
+        sessions.addMessage(sessionId, ChatRole.USER.wire, userText)
+        debugLog("run start session=$sessionId provider=${provider.name} kind=${provider.kind} model=${provider.model} history=${history.size}")
+
+        val ctx = contextFactory(false) { prompt -> runSubagent(prompt, client, provider) }
+        val messages = mutableListOf<ChatMessage>()
+        messages += ChatMessage(ChatRole.SYSTEM, buildSystemPrompt(userText, settings))
+        messages += history
+        messages += ChatMessage(ChatRole.USER, userText)
+
+        try {
+            while (true) {
+                debugLog("turn start messages=${messages.size} tools=${registry.defs().size}")
+                val turn: AssistantTurn = client.complete(messages, registry.defs())
+                debugLog("turn done textChars=${turn.text.length} toolCalls=${turn.toolCalls.map { it.name }}")
+                if (turn.toolCalls.isEmpty()) {
+                    val finalText = turn.text.ifBlank { "(Atlas returned an empty response. Try again or check the provider/model in Settings.)" }
+                    sessions.addMessage(sessionId, ChatRole.ASSISTANT.wire, finalText)
+                    events.onAssistant(finalText)
+                    debugLog("run done (no more tool calls)")
+                    return
+                }
+                sessions.addMessage(
+                    sessionId = sessionId,
+                    role = ChatRole.ASSISTANT.wire,
+                    content = turn.text,
+                    toolCallsJson = json.encodeToString(turn.toolCalls)
+                )
+                messages += ChatMessage(ChatRole.ASSISTANT, turn.text, toolCalls = turn.toolCalls)
+                for (call in turn.toolCalls) {
+                    events.onToolStart(call.name, call.arguments)
+                    debugLog("tool call ${call.name} args=${call.arguments.take(1200)}")
+                    val result = registry.execute(ctx, call.name, call.arguments)
+                    sessions.addMessage(
+                        sessionId = sessionId,
+                        role = ChatRole.TOOL.wire,
+                        content = result.content,
+                        toolName = call.name,
+                        toolCallId = call.id
+                    )
+                    messages += ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id, toolName = call.name)
+                    events.onToolEnd(call.name, result.content.take(800), result.isError)
+                    debugLog("tool result ${call.name} error=${result.isError} preview=${result.content.take(500).replace("\n", "\\n")}")
+                }
+            }
+        } catch (e: CancellationException) {
+            debugLog("run cancelled by user")
+            throw e
+        } catch (e: Exception) {
+            val detail = e.stackTraceToString().take(4000)
+            debugLog("run failed ${e::class.simpleName}: ${e.message}\n$detail")
+            runCatching {
+                sessions.addMessage(
+                    sessionId,
+                    ChatRole.ASSISTANT.wire,
+                    "error: Atlas stopped because of an error: ${e.message ?: e::class.simpleName}\n" +
+                        "เปิดดูบันทึก debug ได้ที่ workspace/.atlas/atlas-debug.log แล้วแก้ที่ต้นเหตุ (provider/model/key, shell หรือ tool) จากนั้นส่งงานเดิมอีกครั้ง"
+                )
+            }
+            throw e
+        }
+    }
+
+    private suspend fun runSubagent(prompt: String, client: LlmClient, provider: ProviderConfig): String {
+        val settings = settingsProvider()
+        val ctx = contextFactory(true) { "error: sub-agents cannot delegate further" }
+        val messages = mutableListOf(
+            ChatMessage(ChatRole.SYSTEM, buildSubagentPrompt(settings, provider)),
+            ChatMessage(ChatRole.USER, prompt)
+        )
+        try {
+            while (true) {
+                debugLog("subagent turn start messages=${messages.size}")
+                val turn = client.complete(messages, registry.defs())
+                if (turn.toolCalls.isEmpty()) {
+                    return turn.text.ifBlank { "(subagent finished with no text output)" }
+                }
+                messages += ChatMessage(ChatRole.ASSISTANT, turn.text, toolCalls = turn.toolCalls)
+                for (call in turn.toolCalls) {
+                    debugLog("subagent tool ${call.name}")
+                    val result = registry.execute(ctx, call.name, call.arguments)
+                    messages += ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id, toolName = call.name)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugLog("subagent failed ${e::class.simpleName}: ${e.message}")
+            return "error: subagent failed: ${e.message ?: e::class.simpleName}"
+        }
+    }
+
+    private suspend fun buildSystemPrompt(userText: String, settings: AppSettings): String {
+        val nowText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
+        val skillList = runCatching { skills.allSkills() }.getOrDefault(emptyList())
+        val memoryHits = runCatching { memory.searchMemory(userText) }.getOrDefault(emptyList())
+        val memoryRecent = runCatching { memory.allMemory().take(10) }.getOrDefault(emptyList())
+        val memoryMerged = (memoryHits + memoryRecent).distinctBy { it.id }.take(15)
+        val openTasks = runCatching { tasks.allTasks().filter { it.status != "done" } }.getOrDefault(emptyList()).take(30)
+        return buildString {
+            appendLine("You are Atlas, a personal AI agent running on the user's rooted Android phone.")
+            appendLine("Language: reply in the same language the user writes in (Thai or English; mirror code-switching if they mix). Tool names stay English.")
+            appendLine("How you work:")
+            appendLine("- If the request is unclear, or a needed target/path/recipient/value is ambiguous, ask ONE short clarifying question and stop. Do not guess missing parameters.")
+            appendLine("- Otherwise keep working: when a tool fails, read its error, adjust approach, and retry with another method. Continue until the task is actually done. Never claim success without evidence from tool outputs.")
+            appendLine("- Prefer checking reality with tools (files, shell_status, web_search, device state) over assuming.")
+            appendLine("- You have root through the shell tool (su -> chroot-distro '${settings.distro}'). Use it directly when needed; there is no per-action confirmation step.")
+            appendLine("- For current facts (news, prices, versions, docs), use web_search then web_fetch, and name the sources you used.")
+            appendLine("- Save durable user facts with memory_save, plans with task_add/task_update, and reusable workflows with skill_save when they will help future sessions.")
+            appendLine("- Dynamic tools created with custom_tool_create persist across sessions and can be called directly by name.")
+            appendLine()
+            appendLine("Current date/time: $nowText")
+            appendLine("Distro for shell_exec: ${settings.distro}")
+            if (skillList.isNotEmpty()) {
+                appendLine()
+                appendLine("Saved skills (call skill_get by name before following one):")
+                skillList.forEach { appendLine("- ${it.name}: ${it.description}") }
+            }
+            if (memoryMerged.isNotEmpty()) {
+                appendLine()
+                appendLine("Relevant memories about the user:")
+                memoryMerged.forEach { appendLine("- [${it.kind}] ${it.content}") }
+            }
+            if (openTasks.isNotEmpty()) {
+                appendLine()
+                appendLine("Open tasks:")
+                openTasks.forEach { appendLine("- #${it.id} [${it.status}] ${it.title}") }
+            }
+        }.trim()
+    }
+
+    private fun buildSubagentPrompt(settings: AppSettings, provider: ProviderConfig): String = buildString {
+        appendLine("You are a focused sub-agent of Atlas, a personal agent on a rooted Android phone. Model: ${provider.model}.")
+        appendLine("Complete exactly the delegated task. Reply in the same language as the task (Thai or English).")
+        appendLine("- You cannot ask the user questions: if something is ambiguous, choose the safest reasonable interpretation, state the assumption in your result, and continue.")
+        appendLine("- Keep trying alternative approaches when tools fail. Base your result only on tool outputs; quote concrete evidence (paths, values, lines).")
+        appendLine("- shell_exec runs via su -> chroot-distro '${settings.distro}' in the Atlas workspace.")
+        appendLine("Return a concise result the parent agent can relay verbatim.")
+    }.trim()
+
+    private fun MessageRecord.toChatMessage(): ChatMessage {
+        val calls = if (toolCallsJson.isNullOrBlank()) emptyList() else try {
+            json.decodeFromString<List<ToolCall>>(toolCallsJson)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return ChatMessage(
+            role = ChatRole.fromWire(role),
+            content = content,
+            toolCallId = toolCallId,
+            toolName = toolName,
+            toolCalls = calls
+        )
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    }
+}
