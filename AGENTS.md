@@ -136,7 +136,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 
 - `allowBackup=false`, cleartext อนุญาตเฉพาะกำหนดไว้ตายตัวใน `res/xml/network_security_config.xml` (localhost/127.0.0.1 สำหรับ Ollama ในเครื่อง) ที่เหลือต้อง HTTPS
 - Release เปิด R8 minify + shrinkResources และมี `app/proguard-rules.pro` รองรับ kotlinx-serialization/Room ไว้แล้ว ห้ามปิด minify เพื่อหนีบัค ให้แก้ keep rules แทน (พร้อมเขียนเหตุผล)
-- การเซ็น release: ถ้ามีไฟล์ `keystore.properties` ที่ root ของ repo (gitignored ดูตัวอย่างที่ `keystore.properties.example`) build จะใช้ keystore จริงจากค่านั้นทันทีและไม่ fallback ถ้าข้อมูลไม่ครบ ถ้าไม่มีไฟล์ build จะใช้ debug key เริ่มต้นเพื่อการพัฒนาเท่านั้น **ห้าม ship production ด้วย debug key** ต้องสร้าง keystore จริงและตั้ง `keystore.properties` ก่อนแจกจ่าย
+- การเซ็น release: ถ้ามีไฟล์ `keystore.properties` ที่ root ของ repo (gitignored ดูตัวอย่างที่ `keystore.properties.example`) build จะใช้ keystore จริงจากค่านั้นทันทีและไม่ fallback ถ้าข้อมูลไม่ครบ ถ้าไม่มีไฟล์ build จะใช้ shared debug key จากไฟล์ `debug.keystore` ใน repo (public debug identity ตัวเดียวใช้ร่วมทุกเครื่องรวม CI เพื่อให้ APK ข้ามที่ลงทับอัปเดตกันได้) **ห้าม ship production ด้วย debug key** ต้องสร้าง keystore จริงและตั้ง `keystore.properties` ก่อนแจกจ่าย
 - ห้าม commit `.env`, `local.properties` (อยู่ใน .gitignore แล้ว) และไฟล์ keystore ใด ๆ
 - ไม่มี EngagementGate ไม่มีโหมด scan/probe และไม่มีหน้าจอ security อีกต่อไป Atlas คือ personal agent เท่านั้น
 
