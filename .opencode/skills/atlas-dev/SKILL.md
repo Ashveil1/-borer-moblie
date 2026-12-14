@@ -60,6 +60,8 @@ Tool ที่ agent สร้างเอง (`custom_tool_create`) เก็�
 
 เพิ่มเจ้าใหม่: ถ้า API พูดภาษา OpenAI-compatible ได้ ใช้ preset ชนิด OPENAI_COMPAT ใส่ base URL/key/model เอง ถ้าเป็น API เฉพาะทาง (อย่าง Anthropic Messages หรือ Gemini generateContent) เขียน client ใหม่ใน `data/provider/` ให้ implement `LlmClient` (complete + listModels) แล้วต่อใน `ProviderFactory` ทุก client ต้อง parse ผลสำเร็จและ error (HTTP status + body ตัดท้าย ไม่มี key) ให้เทสต์ parser ได้
 
+ค้นเว็บเรียงลำดับ: TinyFish (key ใน Settings) -> whsearch ผ่าน MCP stdio (`data/mcp/McpStdioClient.kt` รันคำสั่งที่ตั้งใน Settings ข้างใน chroot-distro ต้องติดตั้ง whsearch พร้อม extra `[mcp]` ใน distro ก่อน) -> DuckDuckGo ดูอาการได้จากหมวด `mcp:` ใน atlas-debug.log
+
 ## Commit
 
 บน `main` ตรง ๆ ข้อความ Conventional Commits ภาษาอังกฤษ แยกเฟสให้คอมไพล์และ verify ได้เป็นช่วง ๆ แล้ว push หลัง verify ผ่าน ห้าม commit `.env`/`local.properties`/keystore และห้ามแตะ `README.md` จนกว่าผู้ใช้สั่ง

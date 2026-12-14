@@ -16,7 +16,7 @@ Atlas คือ personal AI agent บนมือถือ เขียนให
 ## Stack
 
 - Kotlin 2.2.21 (AGP 9.1.1 built-in Kotlin), Gradle wrapper `./gradlew`
-- Jetpack Compose (BOM 2026.01.00) + Material 3 (เข้ม/สว่างตามเครื่อง), ไม่มี Navigation component (สลับแท็บในแอปเอง)
+- Jetpack Compose (BOM 2026.01.00) + Material 3 โทนมาตรฐาน AOSP (baseline light/dark scheme ตามเครื่อง ไม่ใช้ dynamic color ไม่มีสีแบรนด์เฉพาะตัว) พร้อม edge-to-edge, ไม่มี Navigation component (สลับแท็บในแอปเอง)
 - Room 2.8.4, OkHttp 5.0.0-alpha.14, kotlinx-serialization 1.9.0, coroutines 1.10.2
 - Host tests: JUnit4 (pure JVM) ใน `app/src/test/java/com/aistudio/atlas/`
 
@@ -65,6 +65,7 @@ com.aistudio.atlas
 │  ├─ db/                           Room entities/DAO + repository implementation (ไม่มีไฟล์เก่า)
 │  ├─ settings/SettingsStore.kt     settings.json ในที่เก็บส่วนตัวของแอป
 │  ├─ provider/                     native Anthropic, native Gemini, OpenAI-compatible กลาง
+│  ├─ mcp/McpStdioClient.kt         MCP stdio ขั้นต่ำสำหรับ whsearch (JSON-RPC บน process ใน distro)
 │  ├─ shell/RootShell.kt            su -> chroot-distro เส้นทางเดียว ไม่มี fallback
 │  ├─ search/WebSearchService.kt    TinyFish -> DuckDuckGo, Jina -> direct fetch, http_request
 │  └─ device/                       Calendar/Contacts/System (SMS, โทร, torch, location, photos, settings ผ่าน root)
@@ -93,7 +94,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 
 - ไฟล์: `fs_list/read/write/edit/search/glob/delete/move` (อยู่ใน workspace เท่านั้น ห้ามออกนอก)
 - เชลล์: `shell_exec`, `shell_status` ผ่าน `su -c "chroot-distro command <distro> ..."` โดยตรง **ไม่มี fallback ไป Android shell หรือ Termux service** ถ้าพัง error ต้องโผล่พร้อมคำสั่งที่รันและ exit code
-- เว็บ: `web_search` (TinyFish ด้วย API key ของผู้ใช้ที่ใส่ใน Settings เป็นหลัก ตกไป DuckDuckGo), `web_fetch` (Jina Reader ก่อน แล้ว direct fetch), `http_request`
+- เว็บ: `web_search` (TinyFish ด้วย API key ของผู้ใช้ที่ใส่ใน Settings เป็นหลัก จากนั้น whsearch ผ่าน MCP stdio เมื่อตั้งคำสั่งไว้ใน Settings แล้วจึงตกไป DuckDuckGo), `web_fetch` (Jina Reader ก่อน แล้ว direct fetch), `http_request`
 - ความจำ/งาน/skills: `memory_*`, `task_*`, `skill_*` (skills แบบ progressive disclosure: prompt เห็นชื่อ+คำอธิบาย โหลดเนื้อด้วย `skill_get` เมื่อใช้)
 - ตัวช่วยย่อย: `delegate_task` ส่งงานให้ sub-agent บริบทแยก (sub-agent delegate ต่อไม่ได้)
 - Tool สร້າງเอง: `custom_tool_create/list/delete` เก็บสคริปต์ที่ `workspace/.atlas-tools/<name>/` โหลดอัตโนมัติทุกครั้งที่เปิดแอป รับ args เป็น JSON ทาง stdin
@@ -101,7 +102,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 
 การเพิ่ม tool ใหม่: เขียนคลาส `AtlasTool` (def + execute) แล้วลงทะเบียนใน `ToolFactory.builtinTools()` เท่านั้น ห้ามแก้ registry ตรงจุดอื่น ถ้า tool ต้องใช้สิทธิ์ Android ที่ยังไม่ได้รับ ให้คืน error บอกชื่อสิทธิ์และวิธีไปกดอนุญาตใน Settings ห้ามแกล้งทำสำเร็จ
 
-ข้อจำกัดที่ตั้งใจไว้รอบ v1 (ไม่ใช่บัค): ไม่มี MCP client ครบชุด (whsearch จึงยังไม่ถูกต่อเป็น fallback จริง ใช้ TinyFish/DuckDuckGo แทน), ไม่มี live voice/camera/screen-share, ไม่มี checkpoint/undo และ background jobs, ไม่มีหน้าจอ Memory แยก (ดูความจำ/งานผ่านแชทและ tool)
+ข้อจำกัดที่ตั้งใจไว้รอบ v1 (ไม่ใช่บัค): MCP มีเฉพาะ client แบบ stdio ขั้นต่ำสำหรับ whsearch ตามคำสั่งที่ตั้งใน Settings (ยังไม่มีตัวจัดการ MCP server ทั่วไปใน UI และต้องติดตั้ง whsearch รวม extra `[mcp]` ใน distro เองก่อน), ไม่มี live voice/camera/screen-share, ไม่มี checkpoint/undo และ background jobs, ไม่มีหน้าจอ Memory แยก (ดูความจำ/งานผ่านแชทและ tool)
 
 ## Provider โมเดล
 
@@ -130,7 +131,7 @@ Toolset รอบแรก (ลงทะเบียนที่ `tools/ToolFact
 
 - `allowBackup=false`, cleartext อนุญาตเฉพาะกำหนดไว้ตายตัวใน `res/xml/network_security_config.xml` (localhost/127.0.0.1 สำหรับ Ollama ในเครื่อง) ที่เหลือต้อง HTTPS
 - Release เปิด R8 minify + shrinkResources และมี `app/proguard-rules.pro` รองรับ kotlinx-serialization/Room ไว้แล้ว ห้ามปิด minify เพื่อหนีบัค ให้แก้ keep rules แทน (พร้อมเขียนเหตุผล)
-- Release ยังเซ็นด้วย debug key เริ่มต้นของ Android (ถอด `debug.keystore` ของ Borer ออกจาก repo แล้ว) **ห้าม ship production ด้วย key นี้** ต้องตั้ง keystore จริงก่อนแจกจ่าย
+- การเซ็น release: ถ้ามีไฟล์ `keystore.properties` ที่ root ของ repo (gitignored ดูตัวอย่างที่ `keystore.properties.example`) build จะใช้ keystore จริงจากค่านั้นทันทีและไม่ fallback ถ้าข้อมูลไม่ครบ ถ้าไม่มีไฟล์ build จะใช้ debug key เริ่มต้นเพื่อการพัฒนาเท่านั้น **ห้าม ship production ด้วย debug key** ต้องสร้าง keystore จริงและตั้ง `keystore.properties` ก่อนแจกจ่าย
 - ห้าม commit `.env`, `local.properties` (อยู่ใน .gitignore แล้ว) และไฟล์ keystore ใด ๆ
 - ไม่มี EngagementGate ไม่มีโหมด scan/probe และไม่มีหน้าจอ security อีกต่อไป Atlas คือ personal agent เท่านั้น
 
