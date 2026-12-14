@@ -1,5 +1,6 @@
 package com.aistudio.atlas.presentation
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.aistudio.atlas.R
 import com.aistudio.atlas.presentation.chat.ChatScreen
@@ -41,8 +45,17 @@ private enum class MainTab(val labelRes: Int, val icon: ImageVector) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AtlasApp(viewModel: AtlasViewModel) {
-    // Stock AOSP Material 3 baseline schemes. No dynamic color, no brand palette.
-    val colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    // Material You: follow the system wallpaper palette on Android 12+,
+    // stock baseline schemes on older Android versions.
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val colorScheme = if (Build.VERSION.SDK_INT >= 31) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (dark) {
+        darkColorScheme()
+    } else {
+        lightColorScheme()
+    }
     var tabName by rememberSaveable { mutableStateOf(MainTab.CHAT.name) }
     val tab = runCatching { MainTab.valueOf(tabName) }.getOrDefault(MainTab.CHAT)
 

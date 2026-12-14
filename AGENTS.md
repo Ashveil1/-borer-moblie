@@ -16,7 +16,7 @@ Atlas คือ personal AI agent บนมือถือ เขียนให
 ## Stack
 
 - Kotlin 2.2.21 (AGP 9.1.1 built-in Kotlin), Gradle wrapper `./gradlew`
-- Jetpack Compose (BOM 2026.01.00) + Material 3 โทนมาตรฐาน AOSP (baseline light/dark scheme ตามเครื่อง ไม่ใช้ dynamic color ไม่มีสีแบรนด์เฉพาะตัว) พร้อม edge-to-edge, ไม่มี Navigation component (สลับแท็บในแอปเอง)
+- Jetpack Compose (BOM 2026.01.00) + Material 3 โทนมาตรฐาน AOSP (Material You dynamic color จากวอลเปเปอร์ระบบบน Android 12+ ใช้ baseline light/dark scheme บนรุ่นต่ำกว่า splash ตามธีมระบบทั้งสว่าง/มืด) พร้อม edge-to-edge, ไม่มี Navigation component (สลับแท็บในแอปเอง)
 - Room 2.8.4, OkHttp 5.0.0-alpha.14, kotlinx-serialization 1.9.0, coroutines 1.10.2
 - Host tests: JUnit4 (pure JVM) ใน `app/src/test/java/com/aistudio/atlas/`
 
