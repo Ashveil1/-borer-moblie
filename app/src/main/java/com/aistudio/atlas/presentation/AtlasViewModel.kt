@@ -138,7 +138,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
             reloadSessions()
             return created.id
         }
-        if (current.title == "New chart" && _state.value.messages.isEmpty()) {
+        if (current.title == "New chat" && _state.value.messages.isEmpty()) {
             container.sessions.setTitle(current.id, firstUserText.take(48))
             _state.update { it.copy(currentSession = current.copy(title = firstUserText.take(48))) }
             reloadSessions()

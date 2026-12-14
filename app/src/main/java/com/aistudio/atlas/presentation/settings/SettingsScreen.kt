@@ -235,7 +235,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.working))
+                        Text(if (isThai) "กำลังตรวจเชลล์…" else "Checking shell\u2026")
                     }
                 }
                 if (shellText != null) {
