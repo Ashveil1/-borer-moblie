@@ -3,6 +3,8 @@ package com.aistudio.atlas.presentation
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -30,7 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.aistudio.atlas.R
 import com.aistudio.atlas.presentation.chat.ChatScreen
 import com.aistudio.atlas.presentation.history.HistoryScreen
@@ -86,7 +90,13 @@ fun AtlasApp(viewModel: AtlasViewModel) {
                 }
             }
         ) { padding ->
-            Box(modifier = Modifier.padding(padding)) {
+            // Scaffold reserves the bottom navigation bar height inside the content padding.
+            // The screens lift themselves by the full IME height, so subtract the overlap
+            // to land exactly on the keyboard instead of one navigation bar too high.
+            val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+            val imeBottom = with(LocalDensity.current) { imeBottomPx.toDp() }
+            val bottomInset = (padding.calculateBottomPadding() - imeBottom).coerceAtLeast(0.dp)
+            Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
                 when (tab) {
                     MainTab.CHAT -> ChatScreen(
                         viewModel = viewModel,
