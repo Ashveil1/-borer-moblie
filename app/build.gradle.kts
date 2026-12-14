@@ -5,6 +5,20 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties: Map<String, String> = if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains("=") }
+        .associate { line ->
+            val parts = line.split("=", limit = 2)
+            parts[0].trim() to parts[1].trim()
+        }
+} else {
+    emptyMap()
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+
 android {
     namespace = "com.aistudio.atlas"
     compileSdk = 36
@@ -17,6 +31,17 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(requireNotNull(keystoreProperties["storeFile"]) { "keystore.properties is missing storeFile" })
+                storePassword = requireNotNull(keystoreProperties["storePassword"]) { "keystore.properties is missing storePassword" }
+                keyAlias = requireNotNull(keystoreProperties["keyAlias"]) { "keystore.properties is missing keyAlias" }
+                keyPassword = requireNotNull(keystoreProperties["keyPassword"]) { "keystore.properties is missing keyPassword" }
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -25,7 +50,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKeystore) "release" else "debug")
         }
     }
 
