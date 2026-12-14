@@ -139,6 +139,13 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             items(state.messages, key = { it.id }) { message ->
                 MessageRow(message)
             }
+            if (state.busy && state.streamingText.isNotBlank()) {
+                item(key = "streaming") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        MarkdownText(text = state.streamingText + " \u258D")
+                    }
+                }
+            }
         }
 
         if (state.error != null) {
@@ -243,7 +250,7 @@ private fun MessageRow(message: MessageRecord) {
         }
         "tool" -> ToolRow(message)
         else -> Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text(text = message.content, style = MaterialTheme.typography.bodyMedium)
+            MarkdownText(text = message.content)
         }
     }
 }
