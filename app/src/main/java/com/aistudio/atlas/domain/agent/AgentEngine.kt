@@ -62,21 +62,22 @@ class AgentEngine(
 
     suspend fun run(sessionId: Long, userText: String, events: EngineEvents = EngineEvents()) {
         val settings = settingsProvider()
-        val provider = settings.activeProvider()
-            ?: throw ProviderException("No model provider is selected. Open Settings > Model provider, add one, paste its API key, pick a model, then send again.")
-        val client = clientFactory(provider)
         val history = sessions.sessionMessages(sessionId).map { it.toChatMessage() }
         sessions.addMessage(sessionId, ChatRole.USER.wire, userText)
         events.onUserMessage()
-        debugLog("run start session=$sessionId provider=${provider.name} kind=${provider.kind} model=${provider.model} history=${history.size}")
+        debugLog("run start session=$sessionId history=${history.size}")
 
-        val ctx = contextFactory(false) { prompt -> runSubagent(prompt, client, provider) }
         val messages = mutableListOf<ChatMessage>()
         messages += ChatMessage(ChatRole.SYSTEM, buildSystemPrompt(userText, settings))
         messages += history
         messages += ChatMessage(ChatRole.USER, userText)
 
         try {
+            val provider = settings.activeProvider()
+                ?: throw ProviderException("No model provider is selected. Open Settings > Model provider, add one, paste its API key, pick a model, then send again.")
+            val client = clientFactory(provider)
+            debugLog("run provider=${provider.name} kind=${provider.kind} model=${provider.model}")
+            val ctx = contextFactory(false) { prompt -> runSubagent(prompt, client, provider) }
             while (true) {
                 debugLog("turn start messages=${messages.size} tools=${registry.defs().size}")
                 val turn: AssistantTurn = collectTurn(client, messages, events)

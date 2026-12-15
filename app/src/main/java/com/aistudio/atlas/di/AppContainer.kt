@@ -24,7 +24,7 @@ import java.util.Date
 import java.util.Locale
 
 class AppContainer(context: Context) {
-    private val appContext: Context = context.applicationContext
+    val appContext: Context = context.applicationContext
 
     val database: AtlasDatabase = Room.databaseBuilder(appContext, AtlasDatabase::class.java, "atlas.db").build()
 

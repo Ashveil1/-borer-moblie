@@ -30,14 +30,14 @@ object ProviderHttp {
 
     private fun executeWithRetry(label: String, requestFactory: () -> Request): Response {
         var lastError: IOException? = null
-        for (attempt in 1..3) {
+        for (attempt in 1..4) {
             try {
                 val response = client.newCall(requestFactory()).execute()
                 if (response.isSuccessful) return response
                 val code = response.code
                 val body = response.body?.string().orEmpty()
                 response.close()
-                if ((code == 429 || code >= 500) && attempt < 3) {
+                if ((code == 429 || code >= 500) && attempt < 4) {
                     Thread.sleep(backoffMs(attempt))
                     continue
                 }
@@ -46,19 +46,20 @@ object ProviderHttp {
                 throw e
             } catch (e: IOException) {
                 lastError = e
-                if (attempt == 3) break
+                if (attempt == 4) break
                 Thread.sleep(backoffMs(attempt))
             }
         }
         throw ProviderException(
-            "$label request failed after 3 attempts: ${lastError?.let { it::class.simpleName + ": " + (it.message ?: "unknown error") } ?: "unknown error"} " +
+            "$label request failed after 4 attempts: ${lastError?.let { it::class.simpleName + ": " + (it.message ?: "unknown error") } ?: "unknown error"} " +
                 "(check Wi-Fi/DNS/VPN on this phone, then retry the same prompt)"
         )
     }
 
     private fun backoffMs(attempt: Int): Long = when (attempt) {
         1 -> 1_000L
-        else -> 3_000L
+        2 -> 3_000L
+        else -> 8_000L
     }
 
     fun sseDataLines(response: okhttp3.Response): Sequence<String> = sequence {

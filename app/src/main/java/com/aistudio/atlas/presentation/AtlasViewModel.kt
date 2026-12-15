@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.aistudio.atlas.data.provider.ProviderFactory
 import com.aistudio.atlas.di.AppContainer
 import com.aistudio.atlas.domain.agent.EngineEvents
+import com.aistudio.atlas.domain.agent.friendlyErrorMessage
+import com.aistudio.atlas.runtime.AgentForegroundService
 import com.aistudio.atlas.domain.model.AppSettings
 import com.aistudio.atlas.domain.model.MessageRecord
 import com.aistudio.atlas.domain.model.ProviderConfig
@@ -101,6 +103,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         if (clean.isEmpty() || _state.value.busy) return
         runJob = viewModelScope.launch {
             val sessionId = ensureSession(clean)
+            AgentForegroundService.start(container.appContext)
             _state.update { it.copy(busy = true, streamingText = "", reasoningText = "", error = null) }
             try {
                 container.engine.run(
@@ -131,9 +134,14 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: CancellationException) {
                 // User pressed Stop; busy and streaming state are cleared in finally.
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: e::class.simpleName) }
+                val friendly = friendlyErrorMessage(
+                    e.message ?: e::class.simpleName ?: "unknown error",
+                    thai = clean.any { it.code in 0x0E01..0x0E5B }
+                ).lineSequence().firstOrElse("")
+                _state.update { it.copy(error = friendly) }
             } finally {
                 _state.update { it.copy(busy = false, streamingText = "", reasoningText = "") }
+                AgentForegroundService.stop(container.appContext)
                 reloadSessions()
                 reloadMessages(sessionId)
             }
