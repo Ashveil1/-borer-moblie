@@ -137,7 +137,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
                 val friendly = friendlyErrorMessage(
                     e.message ?: e::class.simpleName ?: "unknown error",
                     thai = clean.any { it.code in 0x0E01..0x0E5B }
-                ).lineSequence().firstOrElse("")
+                ).lineSequence().firstOrNull().orEmpty()
                 _state.update { it.copy(error = friendly) }
             } finally {
                 _state.update { it.copy(busy = false, streamingText = "", reasoningText = "") }
