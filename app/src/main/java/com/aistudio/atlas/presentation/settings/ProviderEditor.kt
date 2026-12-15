@@ -193,7 +193,7 @@ private fun EditorField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         singleLine = true,
         modifier = Modifier.fillMaxWidth()

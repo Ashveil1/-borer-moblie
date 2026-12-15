@@ -165,13 +165,13 @@ private fun SuggestionCard(
             slideInVertically(tween(durationMillis = 350, delayMillis = index * 90)) { it / 3 }
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
         ) {
             Row(modifier = Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Icon(
                         icon,
                         contentDescription = null,

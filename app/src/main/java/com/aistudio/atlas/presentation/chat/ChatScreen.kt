@@ -177,7 +177,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         if (state.error != null) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
@@ -199,8 +199,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
 
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(28.dp),
             shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
@@ -214,7 +213,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                     modifier = Modifier.weight(1f).testTag("chat_input"),
                     placeholder = { Text(stringResource(R.string.message_hint)) },
                     maxLines = 5,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
@@ -279,7 +278,7 @@ private fun MessageRow(message: MessageRecord) {
             Column(horizontalAlignment = Alignment.End) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(22.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.widthIn(max = 360.dp)
                 ) {
@@ -292,7 +291,7 @@ private fun MessageRow(message: MessageRecord) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = remember(message.id) { formatTime(message.createdAtMs) },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 4.dp)
                 )
@@ -324,7 +323,7 @@ private fun AssistantBubble(text: String, trailingCursorAlpha: Float? = null, ti
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 0.dp
             ) {
@@ -334,7 +333,7 @@ private fun AssistantBubble(text: String, trailingCursorAlpha: Float? = null, ti
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = remember(timestampMs) { formatTime(timestampMs) },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)
                 )
@@ -351,7 +350,7 @@ private fun ToolRow(message: MessageRecord) {
     val preview = if (full.length > 20_000) full.take(20_000) + "\n[display truncated]" else full
     Card(
         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = if (message.content.startsWith("error:")) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -366,7 +365,7 @@ private fun ToolRow(message: MessageRecord) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = message.toolName ?: "tool",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.labelLarge,
                     color = if (message.content.startsWith("error:")) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
