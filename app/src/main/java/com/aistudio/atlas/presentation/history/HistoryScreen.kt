@@ -1,7 +1,10 @@
 package com.aistudio.atlas.presentation.history
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -99,7 +102,14 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.tab_history), style = MaterialTheme.typography.headlineSmall)
+                Column {
+                    Text(stringResource(R.string.tab_history), style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = if (isThai) "${state.sessions.size} \u0e41\u0e0a\u0e17" else "${state.sessions.size} chats",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Button(onClick = {
                     viewModel.newChat()
                     onOpenChat()
@@ -198,6 +208,26 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                                     modifier = Modifier.padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primaryContainer,
+                                                        MaterialTheme.colorScheme.secondaryContainer
+                                                    )
+                                                ),
+                                                CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = session.title.trim().firstOrNull()?.uppercase() ?: "A",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = session.title.ifBlank { "Atlas" },

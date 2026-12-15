@@ -139,55 +139,12 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         ) {
             if (state.messages.isEmpty()) {
                 item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(20.dp).size(36.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.chat_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                        Spacer(Modifier.height(28.dp))
-                        AssistChip(
-                            onClick = { viewModel.send("Use shell_status and tell me exactly what is ready or broken.") },
-                            leadingIcon = { Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isThai) "เช็กเชลล์และ distro" else "Check shell and distro") }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AssistChip(
-                            onClick = { viewModel.send("ค้นข่าวล่าสุดวันนี้ด้วย web_search แล้วสรุปสั้น ๆ พร้อมแหล่งที่มา") },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isThai) "ค้นข่าววันนี้" else "Search today's news") }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AssistChip(
-                            onClick = { viewModel.send("ดูไฟล์ใน workspace ด้วย fs_list แล้วบอกว่ามีอะไรอยู่บ้าง") },
-                            leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isThai) "ดูไฟล์ใน workspace" else "Look at workspace files") }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AssistChip(
-                            onClick = onOpenHistory,
-                            label = { Text(stringResource(R.string.tab_history)) }
-                        )
-                    }
+                    EmptyChatState(
+                        onShellCheck = { viewModel.send("Use shell_status and tell me exactly what is ready or broken.") },
+                        onNews = { viewModel.send("ค้นข่าวล่าสุดวันนี้ด้วย web_search แล้วสรุปสั้นๆ ขนาดๆพร้อมแหล่งที่มา") },
+                        onFiles = { viewModel.send("ดูไฟล์ใน workspace ด้วย fs_list แล้วบอกว่ามีอะไรอู่บ้าง") },
+                        onOpenHistory = onOpenHistory
+                    )
                 }
             }
             items(state.messages, key = { it.id }) { message ->
@@ -241,6 +198,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(28.dp),
+            shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Row(
@@ -329,8 +287,23 @@ private fun MessageRow(message: MessageRecord) {
             }
         }
         "tool" -> ToolRow(message)
-        else -> Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            MarkdownText(text = message.content)
+        else -> Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(7.dp).size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                MarkdownText(text = message.content)
+            }
         }
     }
 }

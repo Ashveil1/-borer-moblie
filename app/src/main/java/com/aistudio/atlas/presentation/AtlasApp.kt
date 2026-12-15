@@ -5,6 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Brush
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -70,6 +73,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
 
     MaterialTheme(colorScheme = colorScheme) {
         Scaffold(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(R.string.app_name)) },
@@ -102,6 +106,16 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             val imeBottom = with(LocalDensity.current) { imeBottomPx.toDp() }
             val bottomInset = (padding.calculateBottomPadding() - imeBottom).coerceAtLeast(0.dp)
             Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.surfaceContainer
+                            )
+                        )
+                    )
+                )
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
