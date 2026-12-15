@@ -32,11 +32,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Close
@@ -308,19 +306,6 @@ private fun formatTime(ms: Long): String =
 @Composable
 private fun AssistantBubble(text: String, trailingCursorAlpha: Float? = null, timestampMs: Long? = null) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                Icons.Filled.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(7.dp).size(18.dp)
-            )
-        }
-        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
