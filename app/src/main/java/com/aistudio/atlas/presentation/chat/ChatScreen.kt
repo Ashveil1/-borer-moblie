@@ -1,5 +1,19 @@
 package com.aistudio.atlas.presentation.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +49,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,10 +61,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -62,12 +82,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.atlas.R
 import com.aistudio.atlas.domain.model.MessageRecord
 import com.aistudio.atlas.presentation.AtlasViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val cursorTransition = rememberInfiniteTransition(label = "streamCursor")
+    val cursorAlpha by cursorTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.15f,
+        animationSpec = infiniteRepeatable(animation = tween(450), repeatMode = RepeatMode.Reverse),
+        label = "cursorAlpha"
+    )
+    val showScrollFab by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
     val isThai = LocalConfiguration.current.locales[0].language == "th"
 
     LaunchedEffect(state.messages.size) {
@@ -96,7 +129,8 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().imePadding()) {
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -157,7 +191,9 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 }
             }
             items(state.messages, key = { it.id }) { message ->
-                MessageRow(message)
+                Box(modifier = Modifier.animateItem()) {
+                    MessageRow(message)
+                }
             }
             if (state.busy && state.reasoningText.isNotBlank()) {
                 item(key = "reasoning") {
@@ -173,7 +209,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             if (state.busy && state.streamingText.isNotBlank()) {
                 item(key = "streaming") {
                     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                        MarkdownText(text = state.streamingText + " \u258D")
+                        MarkdownText(text = state.streamingText + " \u258D", trailingCursorAlpha = cursorAlpha)
                     }
                 }
             }
@@ -230,6 +266,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 FilledIconButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (state.busy) {
                             viewModel.stop()
                         } else {
@@ -241,11 +278,34 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                     enabled = state.busy || draft.isNotBlank(),
                     modifier = Modifier.size(48.dp).testTag("chat_send")
                 ) {
-                    Icon(
-                        imageVector = if (state.busy) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
-                        contentDescription = stringResource(if (state.busy) R.string.stop else R.string.send)
-                    )
+                    AnimatedContent(
+                        targetState = state.busy,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+                        label = "sendStop"
+                    ) { busy ->
+                        Icon(
+                            imageVector = if (busy) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
+                            contentDescription = stringResource(if (busy) R.string.stop else R.string.send)
+                        )
+                    }
                 }
+            }
+        }
+    }
+
+        AnimatedVisibility(
+            visible = showScrollFab && state.messages.isNotEmpty(),
+            enter = fadeIn() + scaleIn(),
+            exit = fadeOut() + scaleOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp)
+        ) {
+            SmallFloatingActionButton(
+                onClick = {
+                    scope.launch { listState.animateScrollToItem(totalItemCount - 1, 10_000_000) }
+                },
+                modifier = Modifier.testTag("chat_scroll_bottom")
+            ) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = if (isThai) "\u0e40\u0e25\u0e37\u0e48\u0e2d\u0e19\u0e25\u0e07\u0e25\u0e48\u0e32\u0e22\u0e2a\u0e38\u0e14" else "Scroll to bottom")
             }
         }
     }
@@ -278,6 +338,7 @@ private fun MessageRow(message: MessageRecord) {
 @Composable
 private fun ToolRow(message: MessageRecord) {
     var expanded by remember(message.id) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(targetValue = if (expanded) 180f else 0f, label = "toolChevron")
     val full = message.content
     val preview = if (full.length > 20_000) full.take(20_000) + "\n[display truncated]" else full
     Card(
@@ -286,7 +347,7 @@ private fun ToolRow(message: MessageRecord) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(14.dp).animateContentSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.Build,
@@ -302,10 +363,10 @@ private fun ToolRow(message: MessageRecord) {
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation }
                 )
             }
             Spacer(Modifier.height(8.dp))

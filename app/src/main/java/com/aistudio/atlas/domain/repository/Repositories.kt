@@ -12,6 +12,7 @@ interface SessionRepository {
     suspend fun allSessions(): List<Session>
     suspend fun newSession(title: String): Session
     suspend fun deleteSession(id: Long)
+    suspend fun restoreSession(session: Session, messages: List<MessageRecord>)
     suspend fun sessionMessages(sessionId: Long): List<MessageRecord>
     suspend fun addMessage(
         sessionId: Long,

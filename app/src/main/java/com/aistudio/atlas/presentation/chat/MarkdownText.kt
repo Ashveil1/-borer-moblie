@@ -1,6 +1,8 @@
 package com.aistudio.atlas.presentation.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -43,12 +45,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier) {
+fun MarkdownText(text: String, modifier: Modifier = Modifier, trailingCursorAlpha: Float? = null) {
     val blocks = remember(text) { parseMarkdownBlocks(text) }
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHigh
     val linkColor = MaterialTheme.colorScheme.primary
     Column(modifier = modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
-        blocks.forEach { block ->
+        blocks.forEachIndexed { blockIndex, block ->
             when (block) {
                 is MarkdownBlock.Heading -> {
                     val style = when (block.level) {
@@ -59,10 +61,18 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier) {
                     }
                     RichText(parseInline(block.text, codeBackground, linkColor), style)
                 }
-                is MarkdownBlock.Paragraph -> RichText(
-                    parseInline(block.text, codeBackground, linkColor),
-                    MaterialTheme.typography.bodyMedium
-                )
+                is MarkdownBlock.Paragraph -> {
+                    val annotated = parseInline(block.text, codeBackground, linkColor)
+                    val display = if (trailingCursorAlpha != null && blockIndex == blocks.lastIndex && annotated.text.isNotEmpty()) {
+                        buildAnnotatedString {
+                            append(annotated)
+                            addStyle(SpanStyle(alpha = trailingCursorAlpha), annotated.text.length - 1, annotated.text.length)
+                        }
+                    } else {
+                        annotated
+                    }
+                    RichText(display, MaterialTheme.typography.bodyMedium)
+                }
                 is MarkdownBlock.Quote -> Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
                     Box(
                         modifier = Modifier.width(4.dp).fillMaxHeight()

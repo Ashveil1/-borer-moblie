@@ -1,6 +1,11 @@
 package com.aistudio.atlas.presentation.settings
 
 import android.Manifest
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as AndroidSettings
@@ -46,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,6 +70,7 @@ import com.aistudio.atlas.presentation.AtlasViewModel
 fun SettingsScreen(viewModel: AtlasViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val isThai = LocalConfiguration.current.locales[0].language == "th"
 
     var tinyKey by remember { mutableStateOf(settings.tinyFishApiKey) }
@@ -206,6 +214,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                         viewModel.saveSettings(
                             settings.copy(
                                 tinyFishApiKey = tinyKey.trim(),
@@ -238,18 +247,24 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                         Text(if (isThai) "กำลังตรวจเชลล์…" else "Checking shell\u2026")
                     }
                 }
-                if (shellText != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Text(
-                            text = shellText.orEmpty(),
-                            modifier = Modifier.padding(14.dp),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                        )
+                AnimatedVisibility(
+                    visible = shellText != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(Modifier.height(12.dp))
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        ) {
+                            Text(
+                                text = shellText.orEmpty(),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                            )
+                        }
                     }
                 }
             }

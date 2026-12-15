@@ -27,6 +27,27 @@ class RoomSessionRepository(private val db: AtlasDatabase) : SessionRepository {
         db.sessionDao().delete(id)
     }
 
+    override suspend fun restoreSession(session: Session, messages: List<MessageRecord>) {
+        db.sessionDao().insert(
+            SessionEntity(id = session.id, title = session.title, createdAtMs = session.createdAtMs, updatedAtMs = session.updatedAtMs)
+        )
+        for (message in messages) {
+            db.sessionDao().insertMessage(
+                MessageEntity(
+                    id = message.id,
+                    sessionId = message.sessionId,
+                    seq = message.seq,
+                    role = message.role,
+                    content = message.content,
+                    toolName = message.toolName,
+                    toolCallId = message.toolCallId,
+                    toolCallsJson = message.toolCallsJson,
+                    createdAtMs = message.createdAtMs
+                )
+            )
+        }
+    }
+
     override suspend fun sessionMessages(sessionId: Long): List<MessageRecord> =
         db.sessionDao().messages(sessionId).map { it.toDomain() }
 

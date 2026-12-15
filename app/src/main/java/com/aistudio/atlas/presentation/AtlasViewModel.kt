@@ -67,13 +67,31 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private var lastDeleted: Pair<Session, List<MessageRecord>>? = null
+
     fun deleteSession(id: Long) {
         viewModelScope.launch {
+            val session = container.sessions.allSessions().firstOrNull { it.id == id }
+            val messages = if (session != null) container.sessions.sessionMessages(id) else emptyList()
             container.sessions.deleteSession(id)
+            if (session != null) lastDeleted = session to messages
             val wasCurrent = _state.value.currentSession?.id == id
             reloadSessions()
             if (wasCurrent) {
                 _state.update { it.copy(currentSession = null, messages = emptyList()) }
+            }
+        }
+    }
+
+    fun undoDelete() {
+        val snapshot = lastDeleted ?: return
+        viewModelScope.launch {
+            runCatching { container.sessions.restoreSession(snapshot.first, snapshot.second) }
+            lastDeleted = null
+            reloadSessions()
+            if (_state.value.currentSession == null) {
+                _state.update { it.copy(currentSession = snapshot.first) }
+                reloadMessages(snapshot.first.id)
             }
         }
     }

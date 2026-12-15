@@ -1,5 +1,10 @@
 package com.aistudio.atlas.presentation
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -97,16 +102,22 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             val imeBottom = with(LocalDensity.current) { imeBottomPx.toDp() }
             val bottomInset = (padding.calculateBottomPadding() - imeBottom).coerceAtLeast(0.dp)
             Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
-                when (tab) {
-                    MainTab.CHAT -> ChatScreen(
-                        viewModel = viewModel,
-                        onOpenHistory = { tabName = MainTab.HISTORY.name }
-                    )
-                    MainTab.HISTORY -> HistoryScreen(
-                        viewModel = viewModel,
-                        onOpenChat = { tabName = MainTab.CHAT.name }
-                    )
-                    MainTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
+                    label = "mainTab"
+                ) { selectedTab ->
+                    when (selectedTab) {
+                        MainTab.CHAT -> ChatScreen(
+                            viewModel = viewModel,
+                            onOpenHistory = { tabName = MainTab.HISTORY.name }
+                        )
+                        MainTab.HISTORY -> HistoryScreen(
+                            viewModel = viewModel,
+                            onOpenChat = { tabName = MainTab.CHAT.name }
+                        )
+                        MainTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                    }
                 }
             }
         }
