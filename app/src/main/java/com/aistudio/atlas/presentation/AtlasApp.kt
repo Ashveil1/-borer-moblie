@@ -112,6 +112,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             }
         ) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
@@ -136,7 +137,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             val density = LocalDensity.current
             val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
             val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
-            val bottomInset = (navBottom - imeBottom).coerceAtLeast(0.dp)
+            val bottomInset = maxOf(navBottom, imeBottom)
             Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
                 Box(
                     modifier = Modifier.fillMaxSize().background(
