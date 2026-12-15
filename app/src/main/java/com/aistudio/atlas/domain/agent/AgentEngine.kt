@@ -21,6 +21,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal fun friendlyErrorMessage(technical: String, thai: Boolean): String {
+    val lower = technical.lowercase()
+    return when {
+        lower.contains("unable to resolve host") || lower.contains("unknownhost") -> if (thai) {
+            "\u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e15\u0e48\u0e2d\u0e40\u0e0b\u0e23\u0e4c\u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e42\u0e21\u0e40\u0e14\u0e25\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49 (DNS \u0e2b\u0e32\u0e42\u0e2e\u0e2a\u0e15\u0e4c\u0e44\u0e21\u0e48\u0e40\u0e08\u0e2d) \u0e40\u0e0a\u0e47\u0e01 Wi-Fi/\u0e2d\u0e34\u0e19\u0e40\u0e17\u0e2d\u0e23\u0e4c\u0e40\u0e19\u0e47\u0e15\u0e41\u0e25\u0e49\u0e27\u0e2a\u0e48\u0e07\u0e07\u0e32\u0e19\u0e40\u0e14\u0e34\u0e21\u0e2d\u0e35\u0e01\u0e04\u0e23\u0e31\u0e49\u0e07\n($technical)"
+        } else {
+            "Could not reach the model server (DNS lookup failed). Check Wi-Fi/internet, then resend the same prompt.\n($technical)"
+        }
+        lower.contains("http 401") || lower.contains("http 403") ->
+            "The provider rejected the API key (HTTP auth error). Check the key/model in Settings.\n($technical)"
+        lower.contains("http 429") ->
+            "The provider is rate-limiting requests right now. Wait a moment, then resend.\n($technical)"
+        lower.contains("timed out") || lower.contains("timeout") ->
+            "The request timed out. Check the connection and resend the same prompt.\n($technical)"
+        else -> "Atlas stopped because of an error: $technical"
+    }
+}
+
 data class EngineEvents(
     val onToolStart: (name: String, arguments: String) -> Unit = { _, _ -> },
     val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
@@ -109,8 +127,10 @@ class AgentEngine(
                 sessions.addMessage(
                     sessionId,
                     ChatRole.ASSISTANT.wire,
-                    "error: Atlas stopped because of an error: ${e.message ?: e::class.simpleName}\n" +
-                        "เปิดดูบันทึก debug ได้ที่ workspace/.atlas/atlas-debug.log แล้วแก้ที่ต้นเหตุ (provider/model/key, shell หรือ tool) จากนั้นส่งงานเดิมอีกครั้ง"
+                    friendlyErrorMessage(
+                        e.message ?: e::class.simpleName ?: "unknown error",
+                        thai = userText.any { it.code in 0x0E01..0x0E5B }
+                    )
                 )
             }
             throw e

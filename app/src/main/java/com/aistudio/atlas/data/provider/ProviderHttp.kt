@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object ProviderHttp {
@@ -17,34 +19,46 @@ object ProviderHttp {
         .callTimeout(240, TimeUnit.SECONDS)
         .build()
 
-    fun executeText(label: String, request: Request): String {
-        return try {
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw ProviderException("$label HTTP ${response.code}: ${body.take(1200).ifBlank { "(empty body)" }}")
-                }
-                body
-            }
-        } catch (e: ProviderException) {
-            throw e
-        } catch (e: Exception) {
-            throw ProviderException("$label request failed: ${e::class.simpleName}: ${e.message ?: "unknown error"}")
+    fun executeText(label: String, requestFactory: () -> Request): String {
+        return executeWithRetry(label, requestFactory).use { response ->
+            response.body?.string().orEmpty()
         }
     }
 
-    fun openStream(label: String, request: Request): okhttp3.Response {
-        val response = try {
-            client.newCall(request).execute()
-        } catch (e: Exception) {
-            throw ProviderException("$label stream request failed: ${e::class.simpleName}: ${e.message ?: "unknown error"}")
+    fun openStream(label: String, requestFactory: () -> Request): Response =
+        executeWithRetry(label, requestFactory)
+
+    private fun executeWithRetry(label: String, requestFactory: () -> Request): Response {
+        var lastError: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                val response = client.newCall(requestFactory()).execute()
+                if (response.isSuccessful) return response
+                val code = response.code
+                val body = response.body?.string().orEmpty()
+                response.close()
+                if ((code == 429 || code >= 500) && attempt < 3) {
+                    Thread.sleep(backoffMs(attempt))
+                    continue
+                }
+                throw ProviderException("$label HTTP $code: ${body.take(1200).ifBlank { "(empty body)" }}")
+            } catch (e: ProviderException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 3) break
+                Thread.sleep(backoffMs(attempt))
+            }
         }
-        if (!response.isSuccessful) {
-            val body = response.body?.string().orEmpty()
-            response.close()
-            throw ProviderException("$label HTTP ${response.code}: ${body.take(1200).ifBlank { "(empty body)" }}")
-        }
-        return response
+        throw ProviderException(
+            "$label request failed after 3 attempts: ${lastError?.let { it::class.simpleName + ": " + (it.message ?: "unknown error") } ?: "unknown error"} " +
+                "(check Wi-Fi/DNS/VPN on this phone, then retry the same prompt)"
+        )
+    }
+
+    private fun backoffMs(attempt: Int): Long = when (attempt) {
+        1 -> 1_000L
+        else -> 3_000L
     }
 
     fun sseDataLines(response: okhttp3.Response): Sequence<String> = sequence {

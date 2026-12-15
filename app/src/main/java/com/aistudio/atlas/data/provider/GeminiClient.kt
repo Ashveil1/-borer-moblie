@@ -42,7 +42,7 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
             .header("Cache-Control", "no-cache")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
-        val response = ProviderHttp.openStream("Gemini (${config.name})", builder.build())
+        val response = ProviderHttp.openStream("Gemini (${config.name})", { builder.build() }
         response.use { resp ->
             var nextToolIndex = 0
             for (data in ProviderHttp.sseDataLines(resp)) {
@@ -57,7 +57,7 @@ class GeminiClient(private val config: ProviderConfig) : LlmClient {
         if (base().isEmpty()) throw ProviderException("Gemini base URL is empty")
         val builder = Request.Builder().url(base() + "/models").header("Accept", "application/json")
         applyHeaders(builder)
-        val text = ProviderHttp.executeText("Gemini models (${config.name})", builder.build())
+        val text = ProviderHttp.executeText("Gemini models (${config.name})", { builder.build() }
         parseModelList(text)
     }
 
