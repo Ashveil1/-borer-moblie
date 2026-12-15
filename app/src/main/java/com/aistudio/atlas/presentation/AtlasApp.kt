@@ -10,7 +10,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,8 +25,6 @@ import androidx.compose.foundation.layout.Column
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -53,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.aistudio.atlas.R
@@ -112,7 +108,6 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             }
         ) {
         Scaffold(
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
@@ -131,14 +126,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
                 )
             }
         ) { padding ->
-            // Scaffold reserves the bottom navigation bar height inside the content padding.
-            // The screens lift themselves by the full IME height, so subtract the overlap
-            // to land exactly on the keyboard instead of one navigation bar too high.
-            val density = LocalDensity.current
-            val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-            val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
-            val bottomInset = maxOf(navBottom, imeBottom)
-            Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
+            Box(modifier = Modifier.padding(padding)) {
                 Box(
                     modifier = Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
