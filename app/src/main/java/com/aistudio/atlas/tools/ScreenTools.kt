@@ -148,7 +148,7 @@ class ScreenUiTreeTool : AtlasTool {
     )
     override suspend fun execute(ctx: ToolContext, args: JsonObject): ToolResult = withContext(Dispatchers.IO) {
         val tmpFile = File(TMP_DIR, "atlas-ui-" + System.currentTimeMillis() + ".xml")
-        val result = ctx.shell.execAndroid("uiautomator dump /dev/tty > " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 30)
+        val result = ctx.shell.execAndroid("uiautomator dump " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 30)
         if (result.exitCode != 0) {
             return@withContext ToolResult.err("error: uiautomator dump failed (exit=${result.exitCode}): ${result.output.take(1500)}")
         }
@@ -159,7 +159,13 @@ class ScreenUiTreeTool : AtlasTool {
             return@withContext ToolResult.err("error: UI hierarchy was dumped but the app could not read it: ${e::class.simpleName}: ${e.message}")
         }
         ctx.shell.execAndroid("rm -f " + RootShell.shellQuote(tmpFile.absolutePath), timeoutSec = 15)
+        if (xml.isBlank()) {
+            return@withContext ToolResult.err("error: UI hierarchy dump was empty (exit=${result.exitCode}): ${result.output.take(800)}")
+        }
         val nodes = UiTreeParser.parse(xml)
+        if (nodes.isEmpty()) {
+            return@withContext ToolResult.err("error: UI hierarchy dump had no parseable nodes (${xml.length} bytes, head: ${xml.take(200).replace("\n", " ")})")
+        }
         ToolResult.ok(UiTreeParser.format(nodes))
     }
 }
