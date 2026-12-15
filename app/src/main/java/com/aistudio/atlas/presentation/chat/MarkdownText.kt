@@ -88,7 +88,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, trailingCursorAlph
                     )
                 }
                 is MarkdownBlock.CodeBlock -> Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {

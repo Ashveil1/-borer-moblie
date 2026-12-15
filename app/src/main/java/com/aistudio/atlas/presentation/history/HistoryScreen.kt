@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.atlas.R
@@ -124,7 +125,7 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(16.dp),
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -178,7 +179,7 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                             modifier = Modifier.animateItem(),
                             backgroundContent = {
                                 Surface(
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.errorContainer,
                                     modifier = Modifier.fillMaxSize()
                                 ) {
@@ -201,7 +202,7 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                                     viewModel.openSession(session.id)
                                     onOpenChat()
                                 },
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                             ) {
@@ -238,7 +239,7 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = dateFormat.format(Date(session.updatedAtMs)),
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }

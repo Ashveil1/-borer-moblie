@@ -271,7 +271,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                     Column {
                         Spacer(Modifier.height(12.dp))
                         Card(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
