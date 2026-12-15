@@ -49,6 +49,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, trailingCursorAlph
     val blocks = remember(text) { parseMarkdownBlocks(text) }
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHigh
     val linkColor = MaterialTheme.colorScheme.primary
+    val baseColor = MaterialTheme.colorScheme.onSurface
     Column(modifier = modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
         blocks.forEachIndexed { blockIndex, block ->
             when (block) {
@@ -66,7 +67,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, trailingCursorAlph
                     val display = if (trailingCursorAlpha != null && blockIndex == blocks.lastIndex && annotated.text.isNotEmpty()) {
                         buildAnnotatedString {
                             append(annotated)
-                            addStyle(SpanStyle(alpha = trailingCursorAlpha), annotated.text.length - 1, annotated.text.length)
+                            addStyle(SpanStyle(color = baseColor.copy(alpha = trailingCursorAlpha)), annotated.text.length - 1, annotated.text.length)
                         }
                     } else {
                         annotated
