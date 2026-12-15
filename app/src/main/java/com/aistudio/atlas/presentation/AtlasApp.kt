@@ -1,5 +1,16 @@
 package com.aistudio.atlas.presentation
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -8,14 +19,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.Column
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -31,8 +38,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -69,6 +74,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
     // stock baseline schemes on older Android versions.
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
+    val isThai = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "th"
     val colorScheme = if (Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (dark) {
@@ -80,21 +86,38 @@ fun AtlasApp(viewModel: AtlasViewModel) {
     val tab = runCatching { MainTab.valueOf(tabName) }.getOrDefault(MainTab.CHAT)
 
     MaterialTheme(colorScheme = colorScheme) {
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet(modifier = Modifier.width(280.dp)) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+                    }
+                    HorizontalDivider()
+                    MainTab.entries.forEach { entry ->
+                        NavigationDrawerItem(
+                            icon = { Icon(entry.icon, contentDescription = stringResource(entry.labelRes)) },
+                            label = { Text(stringResource(entry.labelRes)) },
+                            selected = tab == entry,
+                            onClick = {
+                                tabName = entry.name
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        ) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                                Icon(
-                                    Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(6.dp).size(18.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                    title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Filled.Menu, contentDescription = if (isThai) "\u0e40\u0e1b\u0e34\u0e14\u0e40\u0e21\u0e19\u0e39" else "Open navigation menu")
                         }
                     },
                     actions = {
@@ -105,26 +128,15 @@ fun AtlasApp(viewModel: AtlasViewModel) {
                         }
                     }
                 )
-            },
-            bottomBar = {
-                NavigationBar {
-                    MainTab.entries.forEach { entry ->
-                        NavigationBarItem(
-                            selected = tab == entry,
-                            onClick = { tabName = entry.name },
-                            icon = { Icon(entry.icon, contentDescription = stringResource(entry.labelRes)) },
-                            label = { Text(stringResource(entry.labelRes)) }
-                        )
-                    }
-                }
             }
         ) { padding ->
             // Scaffold reserves the bottom navigation bar height inside the content padding.
             // The screens lift themselves by the full IME height, so subtract the overlap
             // to land exactly on the keyboard instead of one navigation bar too high.
-            val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-            val imeBottom = with(LocalDensity.current) { imeBottomPx.toDp() }
-            val bottomInset = (padding.calculateBottomPadding() - imeBottom).coerceAtLeast(0.dp)
+            val density = LocalDensity.current
+            val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+            val bottomInset = (navBottom - imeBottom).coerceAtLeast(0.dp)
             Box(modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomInset)) {
                 Box(
                     modifier = Modifier.fillMaxSize().background(
@@ -154,6 +166,7 @@ fun AtlasApp(viewModel: AtlasViewModel) {
                     }
                 }
             }
+        }
         }
     }
 }
