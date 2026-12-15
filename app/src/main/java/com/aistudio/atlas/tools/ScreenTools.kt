@@ -262,6 +262,46 @@ class ScreenSizeTool : AtlasTool {
     }
 }
 
+class ScreenLongPressTool : AtlasTool {
+    override val def = ToolDef(
+        "screen_long_press",
+        "Press and hold at (x,y) for durationMs (default 800) using a stationary swipe. Use for long-press menus, text selection, and drag handles that need a sustained press.",
+        Schemas.obj(buildJsonObject {
+            put("x", Schemas.int("X pixel coordinate"))
+            put("y", Schemas.int("Y pixel coordinate"))
+            put("durationMs", Schemas.int("Hold duration in milliseconds (default 800)"))
+        }, listOf("x", "y"))
+    )
+    override suspend fun execute(ctx: ToolContext, args: JsonObject): ToolResult {
+        val x = args.intOrNull("x") ?: return ToolResult.err("error: screen_long_press needs integer x")
+        val y = args.intOrNull("y") ?: return ToolResult.err("error: screen_long_press needs integer y")
+        if (x < 0 || y < 0 || x > 10000 || y > 10000) return ToolResult.err("error: coordinates out of range: ($x,$y)")
+        val duration = (args.intOrNull("durationMs") ?: 800).coerceIn(300, 5000)
+        val result = ctx.shell.execAndroid("input swipe $x $y $x $y $duration", timeoutSec = 30)
+        val body = formatAndroidResult("long press ($x,$y) ${duration}ms", result.exitCode, result.output)
+        return if (result.exitCode == 0) ToolResult.ok(body + "\nCall screen_ui_tree or screen_screenshot to verify the result.") else ToolResult.err(body)
+    }
+}
+
+class ScreenDoubleTapTool : AtlasTool {
+    override val def = ToolDef(
+        "screen_double_tap",
+        "Double-tap at (x,y): two quick taps with a short gap, for zoom toggles and double-tap actions.",
+        Schemas.obj(buildJsonObject {
+            put("x", Schemas.int("X pixel coordinate"))
+            put("y", Schemas.int("Y pixel coordinate"))
+        }, listOf("x", "y"))
+    )
+    override suspend fun execute(ctx: ToolContext, args: JsonObject): ToolResult {
+        val x = args.intOrNull("x") ?: return ToolResult.err("error: screen_double_tap needs integer x")
+        val y = args.intOrNull("y") ?: return ToolResult.err("error: screen_double_tap needs integer y")
+        if (x < 0 || y < 0 || x > 10000 || y > 10000) return ToolResult.err("error: coordinates out of range: ($x,$y)")
+        val result = ctx.shell.execAndroid("input tap $x $y; sleep 0.15; input tap $x $y", timeoutSec = 30)
+        val body = formatAndroidResult("double tap ($x,$y)", result.exitCode, result.output)
+        return if (result.exitCode == 0) ToolResult.ok(body + "\nCall screen_ui_tree or screen_screenshot to verify the result.") else ToolResult.err(body)
+    }
+}
+
 fun screenTools(): List<AtlasTool> = listOf(
     ScreenScreenshotTool(),
     ScreenUiTreeTool(),
@@ -269,5 +309,7 @@ fun screenTools(): List<AtlasTool> = listOf(
     ScreenSwipeTool(),
     ScreenTypeTool(),
     ScreenKeyeventTool(),
-    ScreenSizeTool()
+    ScreenSizeTool(),
+    ScreenLongPressTool(),
+    ScreenDoubleTapTool()
 )
