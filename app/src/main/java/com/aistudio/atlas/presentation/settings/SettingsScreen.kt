@@ -32,6 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +45,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +61,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -125,7 +126,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
         item { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall) }
 
         item {
-            SettingsCard(title = stringResource(R.string.provider_section)) {
+            SettingsCard(title = stringResource(R.string.provider_section), icon = Icons.Filled.Person) {
                 settings.providers.forEach { provider ->
                     val isActive = provider.id == settings.activeProviderId
                     Row(
@@ -204,7 +205,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
         }
 
         item {
-            SettingsCard(title = stringResource(R.string.search_section)) {
+            SettingsCard(title = stringResource(R.string.search_section), icon = Icons.Filled.Search) {
                 SettingsField(
                     value = tinyKey,
                     onValueChange = { tinyKey = it },
@@ -225,6 +226,8 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                     placeholder = "whsearch"
                 )
                 Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -232,7 +235,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
                             settings.copy(
                                 tinyFishApiKey = tinyKey.trim(),
                                 distro = distro.trim().ifBlank { "arch" },
-                                whsearchCommand = whsearchCmd.trim()
+                                whsearchCommand = whsearchCmd.trim(),
                             )
                         )
                         saved = true
@@ -284,7 +287,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
         }
 
         item {
-            SettingsCard(title = stringResource(R.string.permissions_section)) {
+            SettingsCard(title = stringResource(R.string.permissions_section), icon = Icons.Filled.Lock) {
                 permissionRows.forEachIndexed { index, (permission, en, th) ->
                     val granted = remember(permTick, permission) {
                         ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -366,40 +369,4 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
             }
         )
     }
-}
-
-@Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    password: Boolean = false,
-    placeholder: String? = null
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        singleLine = true
-    )
 }
