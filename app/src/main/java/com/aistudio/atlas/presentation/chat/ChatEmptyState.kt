@@ -87,12 +87,12 @@ fun EmptyChatState(
             Box(
                 modifier = Modifier.size(44.dp)
                     .offset(x = 64.dp, y = (-40).dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f), CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), CircleShape)
             )
             Box(
                 modifier = Modifier.size(28.dp)
                     .offset(x = (-72).dp, y = 34.dp)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f), CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f), CircleShape)
             )
             Box(
                 modifier = Modifier.size(14.dp)

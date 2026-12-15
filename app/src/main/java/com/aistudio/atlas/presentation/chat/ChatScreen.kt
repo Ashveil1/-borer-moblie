@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -82,6 +83,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.atlas.R
 import com.aistudio.atlas.domain.model.MessageRecord
 import com.aistudio.atlas.presentation.AtlasViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -165,9 +169,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             }
             if (state.busy && state.streamingText.isNotBlank()) {
                 item(key = "streaming") {
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                        MarkdownText(text = state.streamingText + " \u258D", trailingCursorAlpha = cursorAlpha)
-                    }
+                    AssistantBubble(text = state.streamingText + " \u258D", trailingCursorAlpha = cursorAlpha)
                 }
             }
         }
@@ -273,36 +275,68 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
 private fun MessageRow(message: MessageRecord) {
     when (message.role) {
         "user" -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(22.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier.widthIn(max = 360.dp)
-            ) {
+            Column(horizontalAlignment = Alignment.End) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier.widthIn(max = 360.dp)
+                ) {
+                    Text(
+                        text = message.content,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = message.content,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium
+                    text = remember(message.id) { formatTime(message.createdAtMs) },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp)
                 )
             }
         }
         "tool" -> ToolRow(message)
-        else -> Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        else -> AssistantBubble(text = message.content, timestampMs = message.createdAtMs)
+    }
+}
+
+private fun formatTime(ms: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+@Composable
+private fun AssistantBubble(text: String, trailingCursorAlpha: Float? = null, timestampMs: Long? = null) {
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(7.dp).size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(32.dp)
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shadowElevation = 0.dp
             ) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(7.dp).size(18.dp)
-                )
+                MarkdownText(text = text, modifier = Modifier.padding(14.dp), trailingCursorAlpha = trailingCursorAlpha)
             }
-            Spacer(Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                MarkdownText(text = message.content)
+            if (timestampMs != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = remember(timestampMs) { formatTime(timestampMs) },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
             }
         }
     }
@@ -317,22 +351,22 @@ private fun ToolRow(message: MessageRecord) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = if (message.content.startsWith("error:")) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp).animateContentSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Filled.Build,
+                    imageVector = if (message.content.startsWith("error:")) Icons.Filled.Error else Icons.Filled.Build,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (message.content.startsWith("error:")) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = message.toolName ?: "tool",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (message.content.startsWith("error:")) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
