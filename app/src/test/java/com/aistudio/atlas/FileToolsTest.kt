@@ -150,6 +150,12 @@ private class FakeSessions : SessionRepository {
         if (idx >= 0) sessions[idx] = sessions[idx].copy(title = title)
     }
     override suspend fun lastSeq(sessionId: Long): Int = messages.count { it.sessionId == sessionId }
+    override suspend fun restoreSession(session: Session, messages: List<MessageRecord>) {
+        if (sessions.none { it.id == session.id }) sessions += session
+        for (message in messages) {
+            if (this.messages.none { it.id == message.id }) this.messages += message
+        }
+    }
 }
 
 private class FakeMemory : MemoryRepository {
