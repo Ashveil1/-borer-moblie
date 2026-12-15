@@ -1,5 +1,6 @@
 package com.aistudio.atlas.presentation.chat
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -130,7 +131,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,

@@ -1,5 +1,6 @@
 package com.aistudio.atlas.presentation.settings
 
+import androidx.compose.foundation.layout.imePadding
 import android.Manifest
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -118,7 +119,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {

@@ -1,5 +1,6 @@
 package com.aistudio.atlas.presentation.history
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
@@ -94,6 +95,7 @@ fun HistoryScreen(viewModel: AtlasViewModel, onOpenChat: () -> Unit) {
         Column(
             modifier = Modifier.fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(horizontal = 20.dp)
         ) {
             Row(
