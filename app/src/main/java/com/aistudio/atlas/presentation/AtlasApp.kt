@@ -73,7 +73,6 @@ fun AtlasApp(viewModel: AtlasViewModel) {
 
     MaterialTheme(colorScheme = colorScheme) {
         Scaffold(
-            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(R.string.app_name)) },

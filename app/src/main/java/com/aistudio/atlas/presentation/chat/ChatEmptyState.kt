@@ -68,12 +68,12 @@ fun EmptyChatState(
     LaunchedEffect(Unit) { shown = true }
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 36.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(148.dp)) {
             Box(
-                modifier = Modifier.size(210.dp)
+                modifier = Modifier.size(170.dp)
                     .background(
                         Brush.radialGradient(
                             listOf(
@@ -85,18 +85,18 @@ fun EmptyChatState(
                     )
             )
             Box(
-                modifier = Modifier.size(58.dp)
-                    .offset(x = 78.dp, y = (-54).dp)
+                modifier = Modifier.size(44.dp)
+                    .offset(x = 64.dp, y = (-40).dp)
                     .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f), CircleShape)
             )
             Box(
-                modifier = Modifier.size(36.dp)
-                    .offset(x = (-88).dp, y = 42.dp)
+                modifier = Modifier.size(28.dp)
+                    .offset(x = (-72).dp, y = 34.dp)
                     .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f), CircleShape)
             )
             Box(
-                modifier = Modifier.size(18.dp)
-                    .offset(x = 62.dp, y = 58.dp)
+                modifier = Modifier.size(14.dp)
+                    .offset(x = 52.dp, y = 44.dp)
                     .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
             )
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
@@ -104,13 +104,13 @@ fun EmptyChatState(
                     Icons.Filled.AutoAwesome,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(22.dp).size(40.dp)
+                    modifier = Modifier.padding(18.dp).size(36.dp)
                 )
             }
         }
-        Spacer(Modifier.height(26.dp))
-        Text(text = greeting, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
+        Text(text = greeting, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
         Text(
             text = stringResource(R.string.chat_empty),
             style = MaterialTheme.typography.bodyMedium,
@@ -118,7 +118,7 @@ fun EmptyChatState(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(18.dp))
         SuggestionCard(
             visible = shown,
             index = 0,
@@ -127,7 +127,7 @@ fun EmptyChatState(
             subtitle = if (isThai) "\u0e15\u0e23\u0e27\u0e08 su, chroot-distro \u0e41\u0e25\u0e30 Linux distro" else "Verify su, chroot-distro and the distro",
             onClick = onShellCheck
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         SuggestionCard(
             visible = shown,
             index = 1,
@@ -136,7 +136,7 @@ fun EmptyChatState(
             subtitle = if (isThai) "\u0e04\u0e49\u0e19\u0e40\u0e27\u0e47\u0e1a\u0e41\u0e25\u0e49\u0e27\u0e2a\u0e23\u0e38\u0e1b\u0e1e\u0e23\u0e49\u0e2d\u0e21\u0e41\u0e2b\u0e25\u0e48\u0e07\u0e17\u0e35\u0e48\u0e21\u0e32" else "Search the web and summarize with sources",
             onClick = onNews
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         SuggestionCard(
             visible = shown,
             index = 2,
@@ -145,7 +145,7 @@ fun EmptyChatState(
             subtitle = if (isThai) "\u0e2a\u0e33\u0e23\u0e27\u0e08\u0e44\u0e1f\u0e25\u0e4c\u0e41\u0e25\u0e30\u0e42\u0e1f\u0e25\u0e40\u0e14\u0e2d\u0e23\u0e4c\u0e43\u0e19\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07\u0e21\u0e37\u0e2d" else "Browse files on this phone",
             onClick = onFiles
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         AssistChip(onClick = onOpenHistory, label = { Text(stringResource(R.string.tab_history)) })
     }
 }
@@ -170,13 +170,13 @@ private fun SuggestionCard(
             shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
         ) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Icon(
                         icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(10.dp).size(22.dp)
+                        modifier = Modifier.padding(8.dp).size(20.dp)
                     )
                 }
                 Spacer(Modifier.width(14.dp))
