@@ -43,7 +43,7 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
             .header("Cache-Control", "no-cache")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
-        val response = ProviderHttp.openStream("OpenAI-compatible (${config.name})", { builder.build() }
+        val response = ProviderHttp.openStream("OpenAI-compatible (${config.name})", { builder.build() })
         response.use { resp ->
             for (data in ProviderHttp.sseDataLines(resp)) {
                 parseStreamData(data)?.let { emit(it) }
@@ -55,7 +55,7 @@ class OpenAiCompatClient(private val config: ProviderConfig) : LlmClient {
         if (base().isEmpty()) throw ProviderException("Base URL is empty for provider '${config.name}'")
         val builder = Request.Builder().url(base() + "/models").header("Accept", "application/json")
         applyHeaders(builder)
-        val text = ProviderHttp.executeText("OpenAI-compatible models (${config.name})", { builder.build() }
+        val text = ProviderHttp.executeText("OpenAI-compatible models (${config.name})", { builder.build() })
         parseModelList(text)
     }
 

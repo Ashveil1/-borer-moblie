@@ -41,7 +41,7 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
             .header("anthropic-version", "2023-06-01")
             .post(body.toRequestBody("application/json".toMediaType()))
         applyHeaders(builder)
-        val response = ProviderHttp.openStream("Anthropic (${config.name})", { builder.build() }
+        val response = ProviderHttp.openStream("Anthropic (${config.name})", { builder.build() })
         response.use { resp ->
             for (data in ProviderHttp.sseDataLines(resp)) {
                 parseStreamEvent(data)?.let { emit(it) }
@@ -56,7 +56,7 @@ class AnthropicClient(private val config: ProviderConfig) : LlmClient {
             .header("Accept", "application/json")
             .header("anthropic-version", "2023-06-01")
         applyHeaders(builder)
-        val text = ProviderHttp.executeText("Anthropic models (${config.name})", { builder.build() }
+        val text = ProviderHttp.executeText("Anthropic models (${config.name})", { builder.build() })
         parseModelList(text)
     }
 
