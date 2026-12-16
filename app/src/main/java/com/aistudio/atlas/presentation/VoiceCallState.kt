@@ -13,5 +13,9 @@ data class VoiceUiState(
     val state: VoiceCallState = VoiceCallState.Idle,
     val userPartial: String = "",
     val assistantText: String = "",
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    val audioLevel: Float = 0f,
+    val screenMode: Boolean = true,
+    val screenshotPath: String? = null,
+    val screenshotTick: Int = 0
 )

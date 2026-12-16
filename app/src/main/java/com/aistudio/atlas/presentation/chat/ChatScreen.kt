@@ -153,6 +153,8 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 if (granted) viewModel.interruptVoice() else voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             },
+            onToggleScreenMode = { viewModel.toggleScreenMode() },
+            onOpenOtherApp = { viewModel.openOtherApp() },
             onEnd = { viewModel.endVoiceCall() }
         )
     } else {

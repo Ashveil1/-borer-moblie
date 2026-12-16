@@ -14,7 +14,8 @@ class AndroidSpeechController(
     context: Context,
     private val onPartial: (String) -> Unit,
     private val onFinal: (String) -> Unit,
-    private val onError: (Int) -> Unit
+    private val onError: (Int) -> Unit,
+    private val onRms: (Float) -> Unit = {}
 ) {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
 
@@ -22,7 +23,9 @@ class AndroidSpeechController(
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) {
+                onRms(rmsdB)
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
@@ -49,7 +52,8 @@ class AndroidSpeechController(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
         }
         try {
             recognizer.startListening(intent)
@@ -88,8 +92,9 @@ class AndroidTtsController(
 ) {
     private var ready = false
     private var pendingText: String? = null
+    private var pendingFlush = false
     private var utteranceCounter = 0
-    private var pendingFinalId: String? = null
+    private val pendingIds = mutableSetOf<String>()
 
     private val tts: TextToSpeech
 
@@ -110,7 +115,7 @@ class AndroidTtsController(
                 ready = true
                 pendingText?.let { text ->
                     pendingText = null
-                    speakNow(text)
+                    speakNow(text, pendingFlush)
                 }
             }
         }
@@ -118,8 +123,7 @@ class AndroidTtsController(
             override fun onStart(utteranceId: String?) {}
 
             override fun onDone(utteranceId: String?) {
-                if (utteranceId != null && utteranceId == pendingFinalId) {
-                    pendingFinalId = null
+                if (utteranceId != null && pendingIds.remove(utteranceId) && pendingIds.isEmpty()) {
                     onDone()
                 }
             }
@@ -136,46 +140,49 @@ class AndroidTtsController(
     }
 
     private fun handleUtteranceError(utteranceId: String?) {
-        if (utteranceId != null && utteranceId == pendingFinalId) {
-            pendingFinalId = null
+        if (utteranceId != null && pendingIds.remove(utteranceId) && pendingIds.isEmpty()) {
             onError()
         }
     }
 
-    fun speak(text: String) {
+    fun speak(text: String, flush: Boolean = false) {
         val clean = text.trim()
         if (clean.isEmpty()) {
-            onDone()
             return
         }
         if (!ready) {
             pendingText = clean
+            pendingFlush = flush
             return
         }
-        speakNow(clean)
+        speakNow(clean, flush)
     }
 
-    private fun speakNow(text: String) {
+    fun hasPending(): Boolean = pendingIds.isNotEmpty()
+
+    fun isReady(): Boolean = ready
+
+    private fun speakNow(text: String, flush: Boolean) {
         val chunks = chunkForSpeech(text, MAX_CHUNK_CHARS)
         if (chunks.isEmpty()) {
-            onDone()
             return
         }
+        if (flush) pendingIds.clear()
         utteranceCounter++
         chunks.forEachIndexed { index, chunk ->
             val id = "atlas-voice-" + utteranceCounter + "-" + index
-            if (index == chunks.lastIndex) pendingFinalId = id
+            pendingIds += id
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
             }
-            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val mode = if (index == 0 && flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             tts.speak(chunk, mode, params, id)
         }
     }
 
     fun stop() {
         pendingText = null
-        pendingFinalId = null
+        pendingIds.clear()
         try {
             tts.stop()
         } catch (_: Exception) {
@@ -184,7 +191,7 @@ class AndroidTtsController(
 
     fun shutdown() {
         pendingText = null
-        pendingFinalId = null
+        pendingIds.clear()
         try {
             tts.stop()
             tts.shutdown()
@@ -221,6 +228,31 @@ fun chunkForSpeech(text: String, maxChars: Int = 600): List<String> {
     }
     return out
 }
+
+fun lastSentenceEnd(text: String): Int {
+    var result = -1
+    text.forEachIndexed { index, ch ->
+        if (ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == '\u3002' || ch == '\uFF01' || ch == '\uFF1F') result = index
+    }
+    return result
+}
+
+fun isLikelyEcho(heard: String, spoken: String): Boolean {
+    val h = normalizeForEcho(heard)
+    val s = normalizeForEcho(spoken)
+    if (h.length < 4 || s.isEmpty()) return false
+    if (s.contains(h)) return true
+    val words = heard.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+    if (words.size < 3) return false
+    val spokenWords = spoken.lowercase()
+    var hits = 0
+    for (word in words) {
+        if (spokenWords.contains(word)) hits++
+    }
+    return hits * 10 >= words.size * 7
+}
+
+private fun normalizeForEcho(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
 
 fun stripMarkdownForSpeech(text: String): String {
     var out = text

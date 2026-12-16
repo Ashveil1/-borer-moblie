@@ -15,7 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +48,14 @@ import com.aistudio.atlas.presentation.VoiceCallState
 import com.aistudio.atlas.presentation.VoiceUiState
 
 @Composable
-fun VoiceCallOverlay(state: VoiceUiState, onInterrupt: () -> Unit, onRetry: () -> Unit = {}, onEnd: () -> Unit) {
+fun VoiceCallOverlay(
+    state: VoiceUiState,
+    onInterrupt: () -> Unit,
+    onRetry: () -> Unit = {},
+    onToggleScreenMode: () -> Unit = {},
+    onOpenOtherApp: () -> Unit = {},
+    onEnd: () -> Unit
+) {
     val isThai = LocalConfiguration.current.locales[0].language == "th"
     val pulseTransition = rememberInfiniteTransition(label = "voicePulse")
     val pulse by pulseTransition.animateFloat(
@@ -80,8 +94,13 @@ fun VoiceCallOverlay(state: VoiceUiState, onInterrupt: () -> Unit, onRetry: () -
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier.size(190.dp)
+                        .clickable(enabled = state.state == VoiceCallState.Speaking) { onInterrupt() }
                         .graphicsLayer {
-                            val scale = if (state.state == VoiceCallState.Listening || state.state == VoiceCallState.Speaking) pulse else 1f
+                            val scale = when (state.state) {
+                                VoiceCallState.Listening -> 1f + state.audioLevel * 0.28f
+                                VoiceCallState.Speaking -> pulse
+                                else -> 1f
+                            }
                             scaleX = scale
                             scaleY = scale
                         }
@@ -109,12 +128,48 @@ fun VoiceCallOverlay(state: VoiceUiState, onInterrupt: () -> Unit, onRetry: () -
                     textAlign = TextAlign.Center
                 )
             }
+            val screenshotPath = state.screenshotPath
+            if (screenshotPath != null) {
+                Spacer(Modifier.height(16.dp))
+                val bitmap = remember(screenshotPath, state.screenshotTick) {
+                    runCatching { BitmapFactory.decodeFile(screenshotPath) }.getOrNull()
+                }
+                if (bitmap != null) {
+                    Text(
+                        text = "หน้าจอล่าสุดที่ Atlas เห็น",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "ล่าสุดที่ Atlas เห็น",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(170.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(20.dp))
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            val captionScroll = rememberScrollState()
+            LaunchedEffect(state.assistantText.length) {
+                captionScroll.scrollTo(captionScroll.maxValue)
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(captionScroll)) {
                 if (state.assistantText.isNotBlank()) {
                     MarkdownText(text = state.assistantText)
                 }
             }
+            Row {
+                OutlinedButton(onClick = onToggleScreenMode) {
+                    Text(if (state.screenMode) "สั่งหน้าจอ: เปิด" else "สั่งหน้าจอ: ปิด")
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onOpenOtherApp) {
+                    Text("ไปแอปอื่น")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             if (state.state == VoiceCallState.Error) {
                 OutlinedButton(onClick = onRetry) {
                     Text(if (isThai) "\u0e25\u0e2d\u0e07\u0e2d\u0e35\u0e01\u0e04\u0e23\u0e31\u0e49\u0e07" else "Try again")
