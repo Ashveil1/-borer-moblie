@@ -39,6 +39,47 @@ internal fun friendlyErrorMessage(technical: String, thai: Boolean): String {
     }
 }
 
+internal fun sanitizeToolHistory(messages: List<ChatMessage>): List<ChatMessage> {
+    val out = mutableListOf<ChatMessage>()
+    var i = 0
+    while (i < messages.size) {
+        val message = messages[i]
+        if (message.role == ChatRole.ASSISTANT && message.toolCalls.isNotEmpty()) {
+            out += message
+            val resultsById = mutableMapOf<String, ChatMessage>()
+            var j = i + 1
+            while (j < messages.size && messages[j].role == ChatRole.TOOL) {
+                val toolMessage = messages[j]
+                val id = toolMessage.toolCallId
+                if (id != null && message.toolCalls.any { it.id == id } && id !in resultsById) {
+                    resultsById[id] = toolMessage
+                }
+                j++
+            }
+            for (call in message.toolCalls) {
+                val existing = resultsById[call.id]
+                out += if (existing != null) {
+                    existing.copy(content = trimToolResult(existing.content))
+                } else {
+                    ChatMessage(
+                        role = ChatRole.TOOL,
+                        content = "[interrupted: no result was recorded for " + call.name + "]",
+                        toolCallId = call.id,
+                        toolName = call.name
+                    )
+                }
+            }
+            i = j
+        } else if (message.role == ChatRole.TOOL) {
+            i++
+        } else {
+            out += message
+            i++
+        }
+    }
+    return out
+}
+
 data class EngineEvents(
     val onToolStart: (name: String, arguments: String) -> Unit = { _, _ -> },
     val onToolEnd: (name: String, preview: String, isError: Boolean) -> Unit = { _, _, _ -> },
@@ -62,12 +103,12 @@ class AgentEngine(
 
     suspend fun run(sessionId: Long, userText: String, events: EngineEvents = EngineEvents()) {
         val settings = settingsProvider()
-        val history = sessions.sessionMessages(sessionId).map { it.toChatMessage() }
+        val history = sanitizeToolHistory(sessions.sessionMessages(sessionId).map { it.toChatMessage() })
         sessions.addMessage(sessionId, ChatRole.USER.wire, userText)
         events.onUserMessage()
         debugLog("run start session=$sessionId history=${history.size}")
 
-        val messages = mutableListOf<ChatMessage>()
+        var messages = mutableListOf<ChatMessage>()
         messages += ChatMessage(ChatRole.SYSTEM, buildSystemPrompt(userText, settings))
         messages += history
         messages += ChatMessage(ChatRole.USER, userText)
@@ -78,6 +119,7 @@ class AgentEngine(
             val client = clientFactory(provider)
             debugLog("run provider=${provider.name} kind=${provider.kind} model=${provider.model}")
             val ctx = contextFactory(false) { prompt -> runSubagent(prompt, client, provider) }
+            messages = maybeCompact(messages, client, provider).toMutableList()
             while (true) {
                 debugLog("turn start messages=${messages.size} tools=${registry.defs().size}")
                 val turn: AssistantTurn = collectTurn(client, messages, events)
@@ -108,7 +150,7 @@ class AgentEngine(
                         toolName = call.name,
                         toolCallId = call.id
                     )
-                    messages += ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id, toolName = call.name)
+                    messages += ChatMessage(ChatRole.TOOL, trimToolResult(result.content), toolCallId = call.id, toolName = call.name)
                     turnImages += result.images
                     events.onToolEnd(call.name, result.content.take(800), result.isError)
                     debugLog("tool result ${call.name} error=${result.isError} preview=${result.content.take(500).replace("\n", "\\n")}")
@@ -172,7 +214,7 @@ class AgentEngine(
         fun toToolCall(index: Int): ToolCall = ToolCall(id ?: "call_$index", name.orEmpty(), args.toString().ifBlank { "{}" })
     }
 
-    private suspend fun collectTurn(client: LlmClient, messages: List<ChatMessage>, events: EngineEvents?): AssistantTurn {
+    private suspend fun collectTurn(client: LlmClient, messages: List<ChatMessage>, events: EngineEvents?, includeTools: Boolean = true): AssistantTurn {
         val text = StringBuilder()
         val reasoning = StringBuilder()
         val builders = linkedMapOf<Int, ToolBuilder>()
@@ -180,7 +222,7 @@ class AgentEngine(
         var firstDeltaAt: Long? = null
         var deltaCount = 0
         var reasoningDeltaCount = 0
-        client.stream(messages, registry.defs()).collect { delta ->
+        client.stream(messages, if (includeTools) registry.defs() else emptyList()).collect { delta ->
             if (delta.textDelta.isNotEmpty() || delta.toolCalls.isNotEmpty() || delta.reasoningDelta.isNotEmpty()) {
                 if (firstDeltaAt == null) firstDeltaAt = System.currentTimeMillis()
                 deltaCount++
@@ -210,6 +252,55 @@ class AgentEngine(
             if (builder.name.isNullOrBlank()) null else builder.toToolCall(index)
         }
         return AssistantTurn(text.toString().trim(), calls)
+    }
+
+    private suspend fun maybeCompact(messages: List<ChatMessage>, client: LlmClient, provider: ProviderConfig): List<ChatMessage> {
+        val window = ContextWindows.windowFor(provider)
+        val threshold = ContextWindows.compactionThreshold(window)
+        val estimated = ContextWindows.estimateTokens(messages)
+        debugLog("context estimate tokens=$estimated window=$window threshold=$threshold")
+        if (estimated <= threshold) return messages
+        val systemPrefix = messages.takeWhile { it.role == ChatRole.SYSTEM }
+        val rest = messages.drop(systemPrefix.size)
+        val tailBudget = window * 35 / 100
+        var tailStart = rest.size
+        var tailTokens = 0
+        for (index in rest.indices.reversed()) {
+            val cost = ContextWindows.estimateMessageTokens(rest[index])
+            if (tailTokens + cost > tailBudget && tailStart < rest.size) break
+            tailTokens += cost
+            tailStart = index
+        }
+        while (tailStart < rest.size && rest[tailStart].role == ChatRole.TOOL) tailStart++
+        if (tailStart <= 0) return messages
+        val compactedPart = rest.subList(0, tailStart)
+        val transcript = buildString {
+            compactedPart.forEach { msg ->
+                appendLine(msg.role.wire.uppercase() + ": " + msg.content.take(2000))
+                msg.toolCalls.forEach { call -> appendLine("  tool_call " + call.name + " " + call.arguments.take(400)) }
+            }
+        }
+        val summaryTurn = try {
+            collectTurn(
+                client,
+                listOf(
+                    ChatMessage(ChatRole.SYSTEM, "You summarize conversations for context compaction. Preserve user goals and preferences, decisions made, important facts, names, file paths, URLs, completed work, the current pending task, and errors encountered with their fixes. Be concise but complete. Do not invent facts."),
+                    ChatMessage(ChatRole.USER, "Summarize this earlier conversation part:\n" + transcript.take(60000))
+                ),
+                events = null,
+                includeTools = false
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugLog("context compaction failed, keeping full context: " + (e.message ?: e::class.simpleName))
+            return messages
+        }
+        val summary = summaryTurn.text.trim()
+        if (summary.isBlank()) return messages
+        val compacted = systemPrefix + ChatMessage(ChatRole.USER, "[Compacted summary of earlier conversation]\n" + summary) + rest.subList(tailStart, rest.size)
+        debugLog("context compacted before=" + estimated + " after=" + ContextWindows.estimateTokens(compacted) + " window=" + window + " keptTail=" + (rest.size - tailStart))
+        return compacted
     }
 
     private suspend fun buildSystemPrompt(userText: String, settings: AppSettings): String {

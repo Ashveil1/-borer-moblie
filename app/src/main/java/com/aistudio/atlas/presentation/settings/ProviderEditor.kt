@@ -54,6 +54,7 @@ fun ProviderEditorDialog(
     var baseUrl by remember(initial?.id) { mutableStateOf(initial?.baseUrl.orEmpty()) }
     var apiKey by remember(initial?.id) { mutableStateOf(initial?.apiKey.orEmpty()) }
     var model by remember(initial?.id) { mutableStateOf(initial?.model.orEmpty()) }
+    var contextWindow by remember(initial?.id) { mutableStateOf(initial?.contextWindowTokens?.takeIf { it > 0 }?.toString().orEmpty()) }
     var reasoningEffort by remember(initial?.id) { mutableStateOf(initial?.reasoningEffort ?: "auto") }
     var models by remember(initial?.id) { mutableStateOf<List<String>>(emptyList()) }
     var fetching by remember { mutableStateOf(false) }
@@ -66,7 +67,8 @@ fun ProviderEditorDialog(
         baseUrl = baseUrl.trim(),
         apiKey = apiKey.trim(),
         model = model.trim(),
-        reasoningEffort = reasoningEffort.trim().lowercase()
+        reasoningEffort = reasoningEffort.trim().lowercase(),
+        contextWindowTokens = contextWindow.toIntOrNull() ?: 0
     )
 
     AlertDialog(
@@ -119,6 +121,7 @@ fun ProviderEditorDialog(
                 EditorField(baseUrl, { baseUrl = it }, stringResource(R.string.base_url))
                 EditorField(apiKey, { apiKey = it }, stringResource(R.string.api_key), password = true)
                 EditorField(model, { model = it }, stringResource(R.string.model))
+                EditorField(contextWindow, { contextWindow = it }, if (isThai) "\u0e2b\u0e19\u0e49\u0e32\u0e15\u0e48\u0e32\u0e07\u0e1a\u0e23\u0e34\u0e1a\u0e17 (\u0e42\u0e17\u0e40\u0e04\u0e47\u0e19, 0 = \u0e2d\u0e31\u0e15\u0e42\u0e19\u0e21\u0e31\u0e15\u0e34)" else "Context window tokens (0 = auto)")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         enabled = !fetching && baseUrl.isNotBlank(),

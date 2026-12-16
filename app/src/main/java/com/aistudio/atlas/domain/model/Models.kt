@@ -18,6 +18,7 @@ data class ProviderConfig(
     val apiKey: String = "",
     val model: String = "",
     val reasoningEffort: String = "auto",
+    val contextWindowTokens: Int = 0,
     val headers: Map<String, String> = emptyMap()
 )
 
