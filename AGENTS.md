@@ -18,7 +18,7 @@ Atlas คือ personal AI agent บนมือถือ เขียนให
 - Kotlin 2.2.21 (AGP 9.1.1 built-in Kotlin), Gradle wrapper `./gradlew`
 - Jetpack Compose (BOM 2026.01.00) + Material 3 โทนมาตรฐาน AOSP (Material You dynamic color จากวอลเปเปอร์ระบบบน Android 12+ ใช้ baseline light/dark scheme บนรุ่นต่ำกว่า splash ตามธีมระบบทั้งสว่าง/มืด) พร้อม edge-to-edge, ไม่มี Navigation component (สลับแท็บในแอปเอง)
 - Room 2.8.4, OkHttp 5.0.0-alpha.14, kotlinx-serialization 1.9.0, coroutines 1.10.2
-- Voice/STT/TTS: native whisper.cpp JNI ใน `app/src/main/cpp` (pin commit กับ FetchContent, โมเดล tiny q5_1 โหลดตอน build เป็น asset), sherpa-onnx 2.0.4 AAR โหลดตอน build สำหรับ offline TTS (โมเดลเสียงไทย/อังกฤษ MMS VITS ดาวน์โหลดครั้งแรกตอนใช้เข้า filesDir), org.apache.commons:commons-compress 1.27.1 สำหรับแตก tar.bz2
+- Voice/STT/TTS: native whisper.cpp JNI ใน `app/src/main/cpp` (pin commit กับ FetchContent, โมเดล tiny q5_1 โหลดตอน build เป็น asset), ใช้ Android system TTS (`TextToSpeech` ของเครื่อง เช่น Google TTS) เป็นเสียงหลักเมื่อติดตั้ง engine ไว้ แล้ว fallback ไป sherpa-onnx 2.0.4 AAR แบบ offline อัตโนมัติเมื่อไม่มี engine (โมเดลเสียงไทย/อังกฤษ MMS VITS ดาวน์โหลดครั้งแรกตอนใช้เข้า filesDir), org.apache.commons:commons-compress 1.27.1 สำหรับแตก tar.bz2
 - Host tests: JUnit4 (pure JVM) ใน `app/src/test/java/com/aistudio/atlas/`
 
 ## คำสั่ง Build / Test (สำคัญมาก)

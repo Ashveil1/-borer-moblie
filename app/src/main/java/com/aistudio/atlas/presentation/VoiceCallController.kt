@@ -2,9 +2,11 @@ package com.aistudio.atlas.presentation
 
 import android.content.Context
 import android.content.Intent
+import com.aistudio.atlas.data.voice.AndroidTtsSpeaker
 import com.aistudio.atlas.data.voice.OfflineTtsSpeaker
 import com.aistudio.atlas.data.voice.VadRecorder
 import com.aistudio.atlas.data.voice.VoiceSpeaker
+import com.aistudio.atlas.data.voice.hasSystemTtsEngine
 import com.aistudio.atlas.data.voice.isBlankAudioHallucination
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.di.AppContainer
@@ -120,17 +122,30 @@ class VoiceCallController(
 
     private fun ensureSpeaker(speechContext: Context) {
         if (speaker != null) return
-        speaker = OfflineTtsSpeaker(
-            context = speechContext.applicationContext,
-            modelStore = container.ttsModelStore,
-            debugLog = { message -> container.debugLog(message) },
-            doneCallback = { turnSpeaker.onTtsDone() },
-            errorCallback = { turnSpeaker.onTtsError() },
-            statusCallback = { notice ->
-                if (_state.value.inCall) _state.update { it.copy(ttsNotice = notice) }
-            }
-        )
+        val context = speechContext.applicationContext
+        speaker = if (hasSystemTtsEngine(context)) {
+            AndroidTtsSpeaker(
+                context = context,
+                debugLog = { message -> container.debugLog(message) },
+                doneCallback = { turnSpeaker.onTtsDone() },
+                errorCallback = { turnSpeaker.onTtsError() },
+                fallbackFactory = { createOfflineSpeaker(context) }
+            )
+        } else {
+            createOfflineSpeaker(context)
+        }
     }
+
+    private fun createOfflineSpeaker(context: Context): VoiceSpeaker = OfflineTtsSpeaker(
+        context = context,
+        modelStore = container.ttsModelStore,
+        debugLog = { message -> container.debugLog(message) },
+        doneCallback = { turnSpeaker.onTtsDone() },
+        errorCallback = { turnSpeaker.onTtsError() },
+        statusCallback = { notice ->
+            if (_state.value.inCall) _state.update { it.copy(ttsNotice = notice) }
+        }
+    )
 
     private fun startListening() {
         if (!_state.value.inCall) return

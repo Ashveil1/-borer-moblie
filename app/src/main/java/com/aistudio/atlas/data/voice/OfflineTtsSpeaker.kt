@@ -257,118 +257,25 @@ class OfflineTtsSpeaker(
         }
     }
 
-    private fun playClip(clip: AudioClip): Boolean {
-        val samples = clip.samples
-        if (samples.isEmpty()) return true
-        val sampleRate = clip.sampleRate.coerceAtLeast(8000)
-        val minBuffer = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        )
-        val bufferBytes = maxOf(minBuffer * 2, 16 * 1024)
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        val format = AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-            .setSampleRate(sampleRate)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-            .build()
-        val track = try {
-            AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(bufferBytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        } catch (t: Throwable) {
-            debugLog("tts track create failed: " + t.javaClass.simpleName + ": " + t.message)
-            return false
-        }
-        val playStarted = System.currentTimeMillis()
-        val epochAtStart = clip.epoch
-        var stale = false
-        synchronized(lock) {
-            if (epoch == epochAtStart) {
-                activeTrack = track
-            } else {
-                stale = true
-            }
-        }
-        if (stale) {
-            try {
-                track.release()
-            } catch (_: Exception) {
-            }
-            return false
-        }
-        var completed = false
-        try {
-            track.play()
-            postStatus("")
-            var offset = 0
-            var aborted = false
-            while (offset < samples.size) {
-                val count = minOf(2048, samples.size - offset)
-                val written = track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING)
-                if (written <= 0) {
-                    debugLog("tts play write failed chars=" + clip.chars + " offset=" + offset + " result=" + written)
-                    aborted = true
-                    break
-                }
-                offset += written
-                if (synchronized(lock) { epoch != epochAtStart }) {
-                    aborted = true
-                    break
-                }
-            }
-            if (!aborted) {
-                val deadline = System.currentTimeMillis() + 120_000L
-                while (System.currentTimeMillis() < deadline) {
-                    if (synchronized(lock) { epoch != epochAtStart }) break
-                    if (track.playbackHeadPosition >= samples.size) {
-                        completed = true
-                        break
-                    }
-                    try {
-                        Thread.sleep(20)
-                    } catch (_: InterruptedException) {
-                        break
-                    }
-                }
-                if (completed) {
-                    try {
-                        Thread.sleep(60)
-                    } catch (_: InterruptedException) {
-                    }
-                }
-            }
-            debugLog(
-                "offline tts play chars=" + clip.chars + " samples=" + samples.size +
-                    " completed=" + completed + " aborted=" + aborted +
-                    " ms=" + (System.currentTimeMillis() - playStarted)
-            )
-        } catch (t: Throwable) {
-            debugLog("tts playback failed: " + t.javaClass.simpleName + ": " + t.message)
-        } finally {
-            try {
-                track.pause()
-                track.flush()
-                track.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                track.release()
-            } catch (_: Exception) {
-            }
+    private fun playClip(clip: AudioClip): Boolean = playPcmClip(
+        samples = clip.samples,
+        sampleRate = clip.sampleRate,
+        chars = clip.chars,
+        tag = "offline tts",
+        log = debugLog,
+        isStale = { synchronized(lock) { epoch != clip.epoch } },
+        attach = { track ->
             synchronized(lock) {
-                if (activeTrack === track) activeTrack = null
+                if (epoch != clip.epoch) {
+                    false
+                } else {
+                    activeTrack = track
+                    true
+                }
             }
-        }
-        return completed && synchronized(lock) { epoch == epochAtStart }
-    }
+        },
+        detach = { track -> synchronized(lock) { if (activeTrack === track) activeTrack = null } }
+    )
 
     private fun finishFailed(failedEpoch: Long, reason: String) {
         debugLog("offline tts failed: " + reason)
