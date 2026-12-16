@@ -120,10 +120,10 @@ class VoiceCallController(
         if (speechController == null) {
             speechController = AndroidSpeechController(
                 container.appContext,
-                onPartial = { partial -> handleVoicePartial(partial) },
-                onFinal = { text -> handleVoiceFinal(text) },
-                onError = { code -> handleVoiceError(code) },
-                onRms = { db ->
+                partialCallback = { partial -> handleVoicePartial(partial) },
+                finalCallback = { text -> handleVoiceFinal(text) },
+                errorCallback = { code -> handleVoiceError(code) },
+                rmsCallback = { db ->
                     if (_state.value.inCall) {
                         val level = ((db + 2f) / 12f).coerceIn(0f, 1f)
                         if (kotlin.math.abs(level - _state.value.audioLevel) > 0.04f) {
@@ -136,8 +136,8 @@ class VoiceCallController(
         if (ttsController == null) {
             ttsController = AndroidTtsController(
                 container.appContext,
-                onDone = { handleTtsDone() },
-                onError = { handleTtsError() }
+                doneCallback = { handleTtsDone() },
+                errorCallback = { handleTtsError() }
             )
         }
     }

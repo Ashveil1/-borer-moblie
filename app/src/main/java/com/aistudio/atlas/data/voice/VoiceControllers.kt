@@ -12,10 +12,10 @@ import java.util.Locale
 
 class AndroidSpeechController(
     context: Context,
-    private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
-    private val onError: (Int) -> Unit,
-    private val onRms: (Float) -> Unit = {}
+    private val partialCallback: (String) -> Unit,
+    private val finalCallback: (String) -> Unit,
+    private val errorCallback: (Int) -> Unit,
+    private val rmsCallback: (Float) -> Unit = {}
 ) {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
 
@@ -24,22 +24,22 @@ class AndroidSpeechController(
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {
-                onRms(rmsdB)
+                rmsCallback(rmsdB)
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
-                onError(error)
+                errorCallback(error)
             }
 
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isBlank()) onError(SpeechRecognizer.ERROR_NO_MATCH) else onFinal(text)
+                if (text.isBlank()) errorCallback(SpeechRecognizer.ERROR_NO_MATCH) else finalCallback(text)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isNotBlank()) onPartial(text)
+                if (text.isNotBlank()) partialCallback(text)
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -58,7 +58,7 @@ class AndroidSpeechController(
         try {
             recognizer.startListening(intent)
         } catch (_: Exception) {
-            onError(SpeechRecognizer.ERROR_CLIENT)
+            errorCallback(SpeechRecognizer.ERROR_CLIENT)
         }
     }
 
@@ -90,8 +90,8 @@ class AndroidSpeechController(
 
 class AndroidTtsController(
     context: Context,
-    private val onDone: () -> Unit,
-    private val onError: () -> Unit
+    private val doneCallback: () -> Unit,
+    private val errorCallback: () -> Unit
 ) {
     private var ready = false
     private var pendingText: String? = null
@@ -127,7 +127,7 @@ class AndroidTtsController(
 
             override fun onDone(utteranceId: String?) {
                 if (utteranceId != null && pendingIds.remove(utteranceId) && pendingIds.isEmpty()) {
-                    onDone()
+                    doneCallback()
                 }
             }
 
@@ -144,7 +144,7 @@ class AndroidTtsController(
 
     private fun handleUtteranceError(utteranceId: String?) {
         if (utteranceId != null && pendingIds.remove(utteranceId) && pendingIds.isEmpty()) {
-            onError()
+            errorCallback()
         }
     }
 
