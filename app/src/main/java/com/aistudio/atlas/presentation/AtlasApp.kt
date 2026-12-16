@@ -128,10 +128,22 @@ fun AtlasApp(viewModel: AtlasViewModel) {
                         val modelLabel = active?.model?.takeIf { it.isNotBlank() } ?: active?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.app_name)
                         val effortLabel = active?.reasoningEffort?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "auto" }
                         TextButton(onClick = { showModelPicker = true }) {
-                            Text(modelLabel, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace), maxLines = 1)
+                            Text(
+                                modelLabel,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             if (effortLabel != null) {
                                 Spacer(Modifier.width(6.dp))
-                                Text(effortLabel, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    effortLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
