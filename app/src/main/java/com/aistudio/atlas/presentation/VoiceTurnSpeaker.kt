@@ -15,9 +15,11 @@ class VoiceTurnSpeaker(
     private var ttsStarted = false
     private var spokenUpTo = 0
     private var spokenCharsTotal = 0
+    private var muted = false
     private val maxSpokenChars = 1800
 
     fun beginTurn() {
+        muted = false
         turnFinished = false
         ttsStarted = false
         spokenUpTo = 0
@@ -35,6 +37,7 @@ class VoiceTurnSpeaker(
     }
 
     fun onStreamDelta(fullText: String) {
+        if (muted) return
         if (fullText.length < spokenUpTo) spokenUpTo = 0
         val window = fullText.substring(spokenUpTo)
         var cut = lastSentenceEnd(window)
@@ -52,7 +55,7 @@ class VoiceTurnSpeaker(
     }
 
     fun speakPiece(piece: String) {
-        if (spokenCharsTotal >= maxSpokenChars) return
+        if (muted || spokenCharsTotal >= maxSpokenChars) return
         val capped = piece.take(maxSpokenChars - spokenCharsTotal)
         if (capped.isBlank()) return
         spokenCharsTotal += capped.length
@@ -67,6 +70,10 @@ class VoiceTurnSpeaker(
     }
 
     fun finishTurn(full: String) {
+        if (muted) {
+            turnFinished = true
+            return
+        }
         flushRemaining(full)
         turnFinished = true
         val speaker = speakerProvider()
@@ -77,6 +84,7 @@ class VoiceTurnSpeaker(
     }
 
     private fun flushRemaining(full: String) {
+        if (muted) return
         if (full.length < spokenUpTo) spokenUpTo = 0
         val remaining = full.substring(spokenUpTo)
         if (remaining.isBlank()) return
@@ -86,6 +94,7 @@ class VoiceTurnSpeaker(
     }
 
     fun stop() {
+        muted = true
         expectingDone = false
         turnFinished = false
         ttsStarted = false

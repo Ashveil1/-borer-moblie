@@ -55,6 +55,28 @@ class VoiceTurnSpeakerTest {
     }
 
     @Test
+    fun stopMutesRemainingStreamUntilNextTurn() {
+        val speaker = FakeSpeaker()
+        var drained = 0
+        val turn = VoiceTurnSpeaker({ speaker }, {}, {}, { drained++ })
+        turn.beginTurn()
+        turn.onStreamDelta("First sentence.")
+        turn.stop()
+        val spokenBefore = speaker.spoken.toList()
+        turn.onStreamDelta("First sentence. Still streaming")
+        turn.onAssistantTurnEnded("First sentence. Still streaming")
+        turn.finishTurn("First sentence. Still streaming")
+        assertEquals(spokenBefore, speaker.spoken)
+        assertEquals(0, drained)
+        turn.beginTurn()
+        turn.onStreamDelta("New reply.")
+        assertEquals(
+            listOf("First sentence." to true, "New reply." to true),
+            speaker.spoken
+        )
+    }
+
+    @Test
     fun speaksPreambleBeforeToolAndResetsForNextTurn() {
         val speaker = FakeSpeaker()
         val turn = VoiceTurnSpeaker({ speaker }, {}, {}, {})

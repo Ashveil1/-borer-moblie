@@ -48,16 +48,18 @@ class VoiceCallController(
     private var listeningRetryJob: Job? = null
     private var recorderActive = false
     private var vadRecorder: VadRecorder? = null
+    private var turnGeneration = 0L
+    private var awaitingVoiceTurn = false
 
     fun onToolStart(preamble: String = "") {
-        if (!_state.value.inCall) return
+        if (!_state.value.inCall || !awaitingVoiceTurn) return
         if (preamble.isNotBlank()) turnSpeaker.onAssistantTurnEnded(preamble)
         turnSpeaker.onToolStart()
         _state.update { it.copy(state = VoiceCallState.Thinking) }
     }
 
     fun onStreamDelta(fullText: String) {
-        if (!_state.value.inCall) return
+        if (!_state.value.inCall || !awaitingVoiceTurn) return
         _state.update { it.copy(assistantText = fullText) }
         turnSpeaker.onStreamDelta(fullText)
     }
@@ -77,6 +79,8 @@ class VoiceCallController(
     }
 
     fun endVoiceCall() {
+        turnGeneration++
+        awaitingVoiceTurn = false
         listeningRetryJob?.cancel()
         recorderActive = false
         turnSpeaker.stop()
@@ -90,7 +94,10 @@ class VoiceCallController(
     fun interruptVoice() {
         if (!_state.value.inCall) return
         if (_state.value.state == VoiceCallState.Speaking) {
+            turnGeneration++
+            awaitingVoiceTurn = false
             turnSpeaker.stop()
+            if (isBusy()) stopRun()
             startListening()
         } else if (_state.value.state == VoiceCallState.Error) {
             _state.update { it.copy(errorMessage = "") }
@@ -224,6 +231,7 @@ class VoiceCallController(
 
     private fun finishVoiceTurn(result: String?, turnStartMs: Long) {
         if (!_state.value.inCall) return
+        awaitingVoiceTurn = false
         val full = result?.takeIf { it.isNotBlank() } ?: _state.value.assistantText
         _state.update { it.copy(assistantText = full) }
         updateScreenshotPreview(turnStartMs)
@@ -250,11 +258,13 @@ class VoiceCallController(
     private fun beginVoiceTurn(clean: String) {
         if (!_state.value.inCall) return
         turnSpeaker.beginTurn()
+        val generation = ++turnGeneration
+        awaitingVoiceTurn = true
         val turnStartMs = System.currentTimeMillis()
         _state.update { it.copy(state = VoiceCallState.Thinking, userPartial = clean, errorMessage = "") }
         val prompt = if (_state.value.screenMode) screenGuidancePrompt(clean) else clean
         sendTurn(prompt) { result ->
-            if (_state.value.inCall) {
+            if (_state.value.inCall && awaitingVoiceTurn && generation == turnGeneration) {
                 finishVoiceTurn(result, turnStartMs)
             }
         }
