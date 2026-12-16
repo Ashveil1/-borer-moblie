@@ -1,5 +1,6 @@
 package com.aistudio.atlas.data.voice
 
+import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.ByteArrayOutputStream
@@ -60,12 +61,12 @@ class VadRecorder(
     private fun runLoop(file: File) {
         var recorder: AudioRecord? = null
         try {
-            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioRecord.CHANNEL_IN_MONO, AudioRecord.ENCODING_PCM_16BIT)
+            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val audioRecord = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
-                AudioRecord.CHANNEL_IN_MONO,
-                AudioRecord.ENCODING_PCM_16BIT,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
                 (minBuffer * 2).coerceAtLeast(CHUNK_SAMPLES * 2)
             )
             recorder = audioRecord
