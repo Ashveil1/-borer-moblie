@@ -65,7 +65,7 @@ fun ModelPickerSheet(
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
 
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
@@ -80,7 +80,7 @@ fun ModelPickerSheet(
             )
             Spacer(Modifier.height(8.dp))
             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(settings.providers, key = { it.id }) { provider ->
+                items(settings.providers.sortedByDescending { it.id == selectedId }, key = { it.id }) { provider ->
                     val selected = provider.id == selectedId
                     Surface(
                         shape = RoundedCornerShape(12.dp),
