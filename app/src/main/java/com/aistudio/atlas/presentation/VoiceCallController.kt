@@ -57,8 +57,9 @@ class VoiceCallController(
 
     fun startVoiceCall() {
         if (_state.value.inCall || isBusy()) return
-        val context = container.appContext
-        if (!AndroidSpeechController.isAvailable(context)) {
+        try {
+            ensureVoiceControllers()
+        } catch (_: Exception) {
             _state.update {
                 it.copy(
                     inCall = true,
@@ -71,7 +72,6 @@ class VoiceCallController(
             }
             return
         }
-        ensureVoiceControllers()
         _state.update {
             VoiceUiState(
                 inCall = true,
