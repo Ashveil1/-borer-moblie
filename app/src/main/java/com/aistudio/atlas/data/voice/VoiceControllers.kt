@@ -79,8 +79,11 @@ class AndroidSpeechController(
 
     companion object {
         fun isAvailable(context: Context): Boolean {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            return context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+            val pm = context.packageManager
+            val serviceIntent = Intent("android.speech.RecognitionService")
+            if (pm.queryIntentServices(serviceIntent, 0).isNotEmpty()) return true
+            val activityIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            return pm.queryIntentActivities(activityIntent, 0).isNotEmpty()
         }
     }
 }
