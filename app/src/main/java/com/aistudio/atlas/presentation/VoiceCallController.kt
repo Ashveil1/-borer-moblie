@@ -6,6 +6,7 @@ import android.speech.SpeechRecognizer
 import com.aistudio.atlas.data.voice.AndroidSpeechController
 import com.aistudio.atlas.data.voice.AndroidTtsController
 import com.aistudio.atlas.data.voice.VadRecorder
+import com.aistudio.atlas.data.voice.isBlankAudioHallucination
 import com.aistudio.atlas.data.shell.RootShell
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
@@ -448,7 +449,7 @@ class VoiceCallController(
             val command = "rm -f /root/atlas-turn.txt; " +
                 "cp " + RootShell.shellQuote(wavFile.absolutePath) + " /root/atlas-turn.wav && " +
                 "/usr/local/bin/whisper-cli -m /root/models/ggml-base.bin -f /root/atlas-turn.wav -l " + language +
-                " -otxt -of /root/atlas-turn -nt -np >/dev/null 2>&1; " +
+                " -otxt -of /root/atlas-turn -nt -np -t 6 -bs 1 >/dev/null 2>&1; " +
                 "cat /root/atlas-turn.txt 2>/dev/null"
             val result = container.shell.exec(command, "", 240)
             val text = result.output.trim()
@@ -458,8 +459,8 @@ class VoiceCallController(
             )
             withContext(Dispatchers.Main) {
                 if (!_state.value.inCall) return@withContext
-                if (text.isBlank()) {
-                    container.debugLog("voice transcribe empty, listening again")
+                if (text.isBlank() || isBlankAudioHallucination(text)) {
+                    container.debugLog("voice transcribe blank/hallucination, listening again")
                     startListening()
                 } else {
                     beginVoiceTurn(text)

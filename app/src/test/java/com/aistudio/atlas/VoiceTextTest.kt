@@ -1,6 +1,7 @@
 package com.aistudio.atlas
 
 import com.aistudio.atlas.data.voice.chunkForSpeech
+import com.aistudio.atlas.data.voice.isBlankAudioHallucination
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
 import com.aistudio.atlas.data.voice.buildWavHeader
@@ -31,6 +32,15 @@ class VoiceTextTest {
         assertTrue(chunks.all { it.length <= 200 })
         assertEquals(long.trim(), chunks.joinToString(" "))
         assertEquals(listOf("short text"), chunkForSpeech("short text", 600))
+    }
+
+    @Test
+    fun blankAudioHallucinationsDetected() {
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("[BLANK_AUDIO]"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("(inaudible)"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("  "))
+        org.junit.Assert.assertTrue(!isBlankAudioHallucination("สวัสดีครับ"))
+        org.junit.Assert.assertTrue(!isBlankAudioHallucination("open YouTube please"))
     }
 
     @Test

@@ -262,6 +262,13 @@ fun isLikelyEcho(heard: String, spoken: String): Boolean {
 
 private fun normalizeForEcho(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
 
+fun isBlankAudioHallucination(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return true
+    val inner = trimmed.trim('[', ']', '(', ')', ' ').uppercase()
+    return inner in setOf("BLANK_AUDIO", "INAUDIBLE", "SILENCE", "NO SPEECH", "EMPTY_AUDIO", "AUDIO")
+}
+
 fun stripMarkdownForSpeech(text: String): String {
     var out = text
     out = out.replace(Regex("```[\\s\\S]*?(```|$)"), " (code omitted) ")

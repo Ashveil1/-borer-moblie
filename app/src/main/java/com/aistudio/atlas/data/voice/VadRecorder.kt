@@ -136,7 +136,7 @@ class VadRecorder(
         private const val SAMPLE_RATE = 16000
         private const val CHUNK_SAMPLES = 1600
         private const val SPEECH_RMS_THRESHOLD = 0.02
-        private const val MIN_SPEECH_MS = 300L
+        private const val MIN_SPEECH_MS = 500L
         private const val SILENCE_END_MS = 800L
         private const val MAX_RECORD_MS = 30_000L
     }
