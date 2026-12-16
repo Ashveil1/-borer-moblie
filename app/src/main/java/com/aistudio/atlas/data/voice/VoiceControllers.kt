@@ -25,6 +25,20 @@ fun chunkForSpeech(text: String, maxChars: Int = 600): List<String> {
     return out
 }
 
+fun nextSpeechHeardMs(
+    currentMs: Long,
+    rms: Double,
+    msSinceSpeech: Long,
+    frameMs: Long,
+    threshold: Double,
+    resetAfterMs: Long,
+    minSpeechMs: Long
+): Long {
+    if (rms > threshold) return currentMs + frameMs
+    if (currentMs in 1 until minSpeechMs && msSinceSpeech > resetAfterMs) return 0L
+    return currentMs
+}
+
 fun lastSentenceEnd(text: String): Int {
     var result = -1
     for (index in text.indices) {

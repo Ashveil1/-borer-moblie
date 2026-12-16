@@ -4,6 +4,7 @@ import com.aistudio.atlas.data.voice.chunkForSpeech
 import com.aistudio.atlas.data.voice.isBlankAudioHallucination
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
+import com.aistudio.atlas.data.voice.nextSpeechHeardMs
 import com.aistudio.atlas.data.voice.buildWavHeader
 import com.aistudio.atlas.data.voice.detectTtsLanguage
 import com.aistudio.atlas.data.voice.pcm16BytesToShorts
@@ -83,6 +84,20 @@ class VoiceTextTest {
     fun pcm16BytesToShortsIsLittleEndian() {
         val bytes = byteArrayOf(0x00, 0x00, 0xFF.toByte(), 0x7F, 0x00, 0x80.toByte(), 0x01)
         assertArrayEquals(shortArrayOf(0, 32767, -32768), pcm16BytesToShorts(bytes))
+    }
+
+    @Test
+    fun isolatedNoiseBurstsDoNotAccumulateAsSpeech() {
+        var heard = nextSpeechHeardMs(0, 0.035, 0, 100, 0.02, 600, 500)
+        assertEquals(100, heard)
+        heard = nextSpeechHeardMs(heard, 0.004, 700, 100, 0.02, 600, 500)
+        assertEquals(0, heard)
+        heard = nextSpeechHeardMs(0, 0.03, 0, 100, 0.02, 600, 500)
+        repeat(4) {
+            heard = nextSpeechHeardMs(heard, 0.03, 0, 100, 0.02, 600, 500)
+        }
+        assertEquals(500, heard)
+        assertEquals(500, nextSpeechHeardMs(500, 0.004, 700, 100, 0.02, 600, 500))
     }
 
     @Test

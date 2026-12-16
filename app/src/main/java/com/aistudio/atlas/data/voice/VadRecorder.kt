@@ -116,10 +116,17 @@ class VadRecorder(
                 val rms = sqrt(sumSq / read)
                 onLevel((rms * 3).toFloat().coerceIn(0f, 1f))
                 val now = System.currentTimeMillis()
-                if (rms > SPEECH_RMS_THRESHOLD) {
-                    heardMs += read * 1000L / SAMPLE_RATE
-                    lastSpeechAt = now
-                }
+                val frameMs = read * 1000L / SAMPLE_RATE
+                heardMs = nextSpeechHeardMs(
+                    currentMs = heardMs,
+                    rms = rms,
+                    msSinceSpeech = now - lastSpeechAt,
+                    frameMs = frameMs,
+                    threshold = SPEECH_RMS_THRESHOLD,
+                    resetAfterMs = SPEECH_RESET_MS,
+                    minSpeechMs = MIN_SPEECH_MS
+                )
+                if (rms > SPEECH_RMS_THRESHOLD) lastSpeechAt = now
                 if (heardMs >= MIN_SPEECH_MS && now - lastSpeechAt > SILENCE_END_MS) break
                 if (now - startedAt > MAX_RECORD_MS) break
             }
@@ -149,6 +156,7 @@ class VadRecorder(
         private const val SPEECH_RMS_THRESHOLD = 0.02
         private const val MIN_SPEECH_MS = 500L
         private const val SILENCE_END_MS = 800L
+        private const val SPEECH_RESET_MS = 600L
         private const val MAX_RECORD_MS = 30_000L
     }
 }
