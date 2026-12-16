@@ -29,6 +29,11 @@ class VoiceTurnSpeaker(
         spokenUpTo = 0
     }
 
+    fun onAssistantTurnEnded(full: String) {
+        flushRemaining(full)
+        spokenUpTo = 0
+    }
+
     fun onStreamDelta(fullText: String) {
         if (fullText.length < spokenUpTo) spokenUpTo = 0
         val window = fullText.substring(spokenUpTo)
@@ -62,20 +67,22 @@ class VoiceTurnSpeaker(
     }
 
     fun finishTurn(full: String) {
-        if (spokenCharsTotal == 0) {
-            spokenUpTo = 0
-            val piece = stripMarkdownForSpeech(full)
-            if (piece.isNotBlank()) speakPiece(piece)
-        } else if (full.length > spokenUpTo) {
-            val piece = stripMarkdownForSpeech(full.substring(spokenUpTo))
-            if (piece.isNotBlank()) speakPiece(piece)
-        }
+        flushRemaining(full)
         turnFinished = true
         val speaker = speakerProvider()
         if (speaker == null || (!speaker.hasPending() && speaker.isReady())) {
             expectingDone = false
             onSpeechDrained()
         }
+    }
+
+    private fun flushRemaining(full: String) {
+        if (full.length < spokenUpTo) spokenUpTo = 0
+        val remaining = full.substring(spokenUpTo)
+        if (remaining.isBlank()) return
+        val piece = stripMarkdownForSpeech(remaining)
+        if (piece.isNotBlank()) speakPiece(piece)
+        spokenUpTo = full.length
     }
 
     fun stop() {

@@ -41,6 +41,8 @@ class VoiceTextTest {
     fun blankAudioHallucinationsDetected() {
         org.junit.Assert.assertTrue(isBlankAudioHallucination("[BLANK_AUDIO]"))
         org.junit.Assert.assertTrue(isBlankAudioHallucination("(inaudible)"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("(thunder rumbling)"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("[Music]"))
         org.junit.Assert.assertTrue(isBlankAudioHallucination("  "))
         org.junit.Assert.assertTrue(!isBlankAudioHallucination("สวัสดีครับ"))
         org.junit.Assert.assertTrue(!isBlankAudioHallucination("open YouTube please"))
@@ -85,5 +87,8 @@ class VoiceTextTest {
         assertEquals(5, lastSentenceEnd("hello. world"))
         assertEquals(-1, lastSentenceEnd("hello world"))
         assertEquals(3, lastSentenceEnd("hi?\nnext"))
+        assertEquals(-1, lastSentenceEnd("price 1.5mm today"))
+        assertEquals(-1, lastSentenceEnd("price 1."))
+        assertEquals(8, lastSentenceEnd("cost 1.5. next"))
     }
 }

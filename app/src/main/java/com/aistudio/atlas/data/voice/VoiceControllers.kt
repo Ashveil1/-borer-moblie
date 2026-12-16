@@ -27,8 +27,19 @@ fun chunkForSpeech(text: String, maxChars: Int = 600): List<String> {
 
 fun lastSentenceEnd(text: String): Int {
     var result = -1
-    text.forEachIndexed { index, ch ->
-        if (ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == '\u3002' || ch == '\uFF01' || ch == '\uFF1F') result = index
+    for (index in text.indices) {
+        val ch = text[index]
+        val boundary = when (ch) {
+            '!', '?', '\n', '\u3002', '\uFF01', '\uFF1F' -> true
+            '.' -> {
+                val prevDigit = index > 0 && text[index - 1].isDigit()
+                val nextIndex = index + 1
+                val decimalPending = nextIndex >= text.length || text[nextIndex].isDigit()
+                !(prevDigit && decimalPending)
+            }
+            else -> false
+        }
+        if (boundary) result = index
     }
     return result
 }
@@ -53,8 +64,15 @@ private fun normalizeForEcho(text: String): String = text.lowercase().filter { i
 fun isBlankAudioHallucination(text: String): Boolean {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return true
+    val bracketOnly =
+        (trimmed.startsWith("(") && trimmed.endsWith(")")) ||
+            (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    if (bracketOnly) return true
     val inner = trimmed.trim('[', ']', '(', ')', ' ').uppercase()
-    return inner in setOf("BLANK_AUDIO", "INAUDIBLE", "SILENCE", "NO SPEECH", "EMPTY_AUDIO", "AUDIO")
+    return inner in setOf(
+        "BLANK_AUDIO", "INAUDIBLE", "SILENCE", "NO SPEECH", "EMPTY_AUDIO", "AUDIO",
+        "THANK YOU FOR WATCHING", "THANKS FOR WATCHING", "PLEASE SUBSCRIBE"
+    )
 }
 
 fun stripMarkdownForSpeech(text: String): String {

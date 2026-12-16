@@ -24,7 +24,7 @@ class OfflineTtsSpeaker(
     private val statusCallback: (String) -> Unit = {}
 ) : VoiceSpeaker {
     private data class SynthRequest(val text: String, val epoch: Long)
-    private data class AudioClip(val samples: FloatArray, val sampleRate: Int, val epoch: Long)
+    private data class AudioClip(val chars: Int, val samples: FloatArray, val sampleRate: Int, val epoch: Long)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isThaiUi = Locale.getDefault().language == "th"
@@ -117,12 +117,18 @@ class OfflineTtsSpeaker(
                 if (request.epoch != currentEpoch) continue
                 try {
                     val language = detectTtsLanguage(request.text)
+                    val synthStarted = System.currentTimeMillis()
                     val generated = synthesize(request.text, language, request.epoch)
                     if (generated == null || generated.samples.isEmpty()) {
                         finishFailed(request.epoch, "empty audio for lang=" + language)
                         continue
                     }
-                    val clip = AudioClip(generated.samples, generated.sampleRate, request.epoch)
+                    debugLog(
+                        "offline tts synth chars=" + request.text.length + " lang=" + language +
+                            " samples=" + generated.samples.size + " sr=" + generated.sampleRate +
+                            " ms=" + (System.currentTimeMillis() - synthStarted)
+                    )
+                    val clip = AudioClip(request.text.length, generated.samples, generated.sampleRate, request.epoch)
                     val queued = synchronized(lock) {
                         if (epoch == request.epoch) {
                             playbackQueue.offer(clip)
@@ -284,6 +290,7 @@ class OfflineTtsSpeaker(
             debugLog("tts track create failed: " + t.javaClass.simpleName + ": " + t.message)
             return false
         }
+        val playStarted = System.currentTimeMillis()
         val epochAtStart = clip.epoch
         var stale = false
         synchronized(lock) {
@@ -310,6 +317,7 @@ class OfflineTtsSpeaker(
                 val count = minOf(2048, samples.size - offset)
                 val written = track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING)
                 if (written <= 0) {
+                    debugLog("tts play write failed chars=" + clip.chars + " offset=" + offset + " result=" + written)
                     aborted = true
                     break
                 }
@@ -340,6 +348,11 @@ class OfflineTtsSpeaker(
                     }
                 }
             }
+            debugLog(
+                "offline tts play chars=" + clip.chars + " samples=" + samples.size +
+                    " completed=" + completed + " aborted=" + aborted +
+                    " ms=" + (System.currentTimeMillis() - playStarted)
+            )
         } catch (t: Throwable) {
             debugLog("tts playback failed: " + t.javaClass.simpleName + ": " + t.message)
         } finally {

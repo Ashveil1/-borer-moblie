@@ -125,8 +125,9 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
                     userText = clean,
                     events = EngineEvents(
                         onToolStart = { _, _ ->
+                            val preamble = _state.value.streamingText
                             _state.update { it.copy(streamingText = "", reasoningText = "") }
-                            voiceCall.onToolStart()
+                            voiceCall.onToolStart(preamble)
                         },
                         onToolEnd = { _, _, _ ->
                             viewModelScope.launch { reloadMessages(sessionId) }

@@ -48,8 +48,9 @@ class VoiceCallController(
     private var recorderActive = false
     private var vadRecorder: VadRecorder? = null
 
-    fun onToolStart() {
+    fun onToolStart(preamble: String = "") {
         if (!_state.value.inCall) return
+        if (preamble.isNotBlank()) turnSpeaker.onAssistantTurnEnded(preamble)
         turnSpeaker.onToolStart()
         _state.update { it.copy(state = VoiceCallState.Thinking) }
     }
@@ -186,7 +187,8 @@ class VoiceCallController(
     private fun transcribeAndBegin(wavFile: File, pcm: ShortArray) {
         scope.launch(Dispatchers.IO) {
             _state.update { it.copy(state = VoiceCallState.Thinking, errorMessage = "") }
-            val language = if (Locale.getDefault().language == "th") "th" else "auto"
+            // Auto-detect per utterance so Thai and English speech work in the same call.
+            val language = "auto"
             val text = container.voiceTranscriber.transcribe(wavFile, pcm, language)
             withContext(Dispatchers.Main) {
                 if (!_state.value.inCall) return@withContext
