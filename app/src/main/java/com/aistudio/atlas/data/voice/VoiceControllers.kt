@@ -16,14 +16,19 @@ class AndroidSpeechController(
     private val partialCallback: (String) -> Unit,
     private val finalCallback: (String) -> Unit,
     private val errorCallback: (Int) -> Unit,
-    private val rmsCallback: (Float) -> Unit = {}
+    private val rmsCallback: (Float) -> Unit = {},
+    private val debugCallback: (String) -> Unit = {}
 ) {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
 
     init {
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                debugCallback("voice recognizer ready")
+            }
+            override fun onBeginningOfSpeech() {
+                debugCallback("voice recognizer beginning")
+            }
             override fun onRmsChanged(rmsdB: Float) {
                 rmsCallback(rmsdB)
             }
@@ -53,9 +58,6 @@ class AndroidSpeechController(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
         }
         try {
             recognizer.startListening(intent)

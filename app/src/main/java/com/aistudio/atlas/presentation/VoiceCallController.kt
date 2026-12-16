@@ -126,6 +126,7 @@ class VoiceCallController(
                 partialCallback = { partial -> handleVoicePartial(partial) },
                 finalCallback = { text -> handleVoiceFinal(text) },
                 errorCallback = { code -> handleVoiceError(code) },
+                debugCallback = { message -> container.debugLog(message) },
                 rmsCallback = { db ->
                     if (_state.value.inCall) {
                         val level = ((db + 2f) / 12f).coerceIn(0f, 1f)
