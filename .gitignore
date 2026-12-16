@@ -9,6 +9,7 @@ dist/
 .kotlin/
 build/
 app/build/
+app/libs/*.aar
 *.keystore
 !debug.keystore
 keystore.properties

@@ -162,13 +162,13 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
             } finally {
                 _state.update { it.copy(busy = false, streamingText = "", reasoningText = "") }
                 AgentForegroundService.stop(container.appContext)
-                reloadSessions()
-                reloadMessages(sessionId)
                 val stored = _state.value.messages
                     .filter { it.role == "assistant" && it.id > beforeMaxId }
                     .lastOrNull()?.content
                 val resultText = stored ?: lastAssistantText ?: failureText
                 runCatching { onFinished?.invoke(resultText) }
+                reloadSessions()
+                reloadMessages(sessionId)
             }
         }
     }

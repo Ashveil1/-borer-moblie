@@ -14,6 +14,7 @@ data class VoiceUiState(
     val userPartial: String = "",
     val assistantText: String = "",
     val errorMessage: String = "",
+    val ttsNotice: String = "",
     val audioLevel: Float = 0f,
     val screenMode: Boolean = true,
     val screenshotPath: String? = null,

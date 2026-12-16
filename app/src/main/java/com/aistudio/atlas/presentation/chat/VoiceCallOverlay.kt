@@ -110,6 +110,15 @@ fun VoiceCallOverlay(
             }
             Spacer(Modifier.height(24.dp))
             Text(statusText, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            if (state.ttsNotice.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = state.ttsNotice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (state.userPartial.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
                 Text(

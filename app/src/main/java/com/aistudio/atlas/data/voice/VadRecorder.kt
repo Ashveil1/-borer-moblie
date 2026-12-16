@@ -4,9 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
-import androidx.core.content.ContextCompat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.sqrt
@@ -36,10 +36,21 @@ fun buildWavHeader(dataSize: Int, sampleRate: Int = 16000): ByteArray {
     return out.toByteArray()
 }
 
+fun pcm16BytesToShorts(bytes: ByteArray): ShortArray {
+    val count = bytes.size / 2
+    val out = ShortArray(count)
+    for (i in 0 until count) {
+        val lo = bytes[i * 2].toInt() and 0xff
+        val hi = bytes[i * 2 + 1].toInt()
+        out[i] = ((hi shl 8) or lo).toShort()
+    }
+    return out
+}
+
 class VadRecorder(
     private val context: Context,
     private val onLevel: (Float) -> Unit,
-    private val onSpeechEnd: (File) -> Unit,
+    private val onSpeechEnd: (File, ShortArray) -> Unit,
     private val onError: (String) -> Unit
 ) {
     @Volatile private var running = false
@@ -116,7 +127,7 @@ class VadRecorder(
                 val data = synchronized(pcm) { pcm.toByteArray() }
                 file.parentFile?.mkdirs()
                 file.writeBytes(buildWavHeader(data.size, SAMPLE_RATE) + data)
-                onSpeechEnd(file)
+                onSpeechEnd(file, pcm16BytesToShorts(data))
             } else if (!cancelled) {
                 onError("no speech detected")
             }

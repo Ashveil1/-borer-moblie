@@ -14,6 +14,9 @@ import com.aistudio.atlas.data.provider.ProviderFactory
 import com.aistudio.atlas.data.search.WebSearchService
 import com.aistudio.atlas.data.settings.FileSettingsRepository
 import com.aistudio.atlas.data.shell.RootShell
+import com.aistudio.atlas.data.voice.LocalWhisper
+import com.aistudio.atlas.data.voice.TtsModelStore
+import com.aistudio.atlas.data.voice.VoiceTranscriber
 import com.aistudio.atlas.domain.agent.AgentEngine
 import com.aistudio.atlas.domain.tools.ToolContext
 import com.aistudio.atlas.domain.tools.ToolRegistry
@@ -51,6 +54,10 @@ class AppContainer(context: Context) {
         mcpClient = mcpClient
     )
     val device = AndroidDeviceServices(appContext, shell)
+
+    val localWhisper = LocalWhisper(appContext) { message -> debugLog(message) }
+    val voiceTranscriber = VoiceTranscriber(localWhisper, shell) { message -> debugLog(message) }
+    val ttsModelStore = TtsModelStore(appContext) { message -> debugLog(message) }
 
     val registry: ToolRegistry = ToolRegistry(ToolFactory.builtinTools())
 

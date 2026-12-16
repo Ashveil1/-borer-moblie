@@ -5,7 +5,10 @@ import com.aistudio.atlas.data.voice.isBlankAudioHallucination
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
 import com.aistudio.atlas.data.voice.buildWavHeader
+import com.aistudio.atlas.data.voice.detectTtsLanguage
+import com.aistudio.atlas.data.voice.pcm16BytesToShorts
 import com.aistudio.atlas.data.voice.stripMarkdownForSpeech
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +65,19 @@ class VoiceTextTest {
         assertEquals(3200, dataSize)
         val sampleRate = (0..3).fold(0) { acc, i -> acc or ((header[24 + i].toInt() and 0xff) shl (8 * i)) }
         assertEquals(16000, sampleRate)
+    }
+
+    @Test
+    fun detectsTtsLanguage() {
+        assertEquals("th", detectTtsLanguage("สวัสดีครับ"))
+        assertEquals("en", detectTtsLanguage("hello there"))
+        assertEquals("th", detectTtsLanguage("ok ดีเลย"))
+    }
+
+    @Test
+    fun pcm16BytesToShortsIsLittleEndian() {
+        val bytes = byteArrayOf(0x00, 0x00, 0xFF.toByte(), 0x7F, 0x00, 0x80.toByte(), 0x01)
+        assertArrayEquals(shortArrayOf(0, 32767, -32768), pcm16BytesToShorts(bytes))
     }
 
     @Test
