@@ -69,10 +69,19 @@ fun isBlankAudioHallucination(text: String): Boolean {
             (trimmed.startsWith("[") && trimmed.endsWith("]"))
     if (bracketOnly) return true
     val inner = trimmed.trim('[', ']', '(', ')', ' ').uppercase()
-    return inner in setOf(
+    if (inner in setOf(
         "BLANK_AUDIO", "INAUDIBLE", "SILENCE", "NO SPEECH", "EMPTY_AUDIO", "AUDIO",
         "THANK YOU FOR WATCHING", "THANKS FOR WATCHING", "PLEASE SUBSCRIBE"
-    )
+    )) return true
+    // Whisper often loops one short phrase when fed silence or noise.
+    val words = Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(trimmed.lowercase()).map { it.value }.toList()
+    if (words.size >= 5) {
+        val counts = words.groupingBy { it }.eachCount()
+        val most = counts.values.maxOrNull() ?: 0
+        if (counts.size <= 2) return true
+        if (most >= 5 && most * 10 >= words.size * 7) return true
+    }
+    return false
 }
 
 fun stripMarkdownForSpeech(text: String): String {

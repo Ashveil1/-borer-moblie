@@ -6,6 +6,7 @@ import com.aistudio.atlas.data.voice.OfflineTtsSpeaker
 import com.aistudio.atlas.data.voice.VadRecorder
 import com.aistudio.atlas.data.voice.VoiceSpeaker
 import com.aistudio.atlas.data.voice.isBlankAudioHallucination
+import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -194,6 +195,9 @@ class VoiceCallController(
                 if (!_state.value.inCall) return@withContext
                 if (text.isBlank() || isBlankAudioHallucination(text)) {
                     container.debugLog("voice transcribe blank/hallucination, listening again")
+                    startListening()
+                } else if (isLikelyEcho(text, _state.value.assistantText)) {
+                    container.debugLog("voice echo ignored out=" + text.take(80))
                     startListening()
                 } else {
                     beginVoiceTurn(text)

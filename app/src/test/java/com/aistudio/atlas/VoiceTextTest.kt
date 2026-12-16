@@ -46,6 +46,9 @@ class VoiceTextTest {
         org.junit.Assert.assertTrue(isBlankAudioHallucination("  "))
         org.junit.Assert.assertTrue(!isBlankAudioHallucination("สวัสดีครับ"))
         org.junit.Assert.assertTrue(!isBlankAudioHallucination("open YouTube please"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("แบบนี้แบบนี้ แบบนี้ แบบนี้ แบบนี้ แบบนี้ แบบนี้"))
+        org.junit.Assert.assertTrue(isBlankAudioHallucination("Thank you. Thank you. Thank you."))
+        org.junit.Assert.assertTrue(!isBlankAudioHallucination("ช่วยเปิดไฟล์ให้หน่อยแล้วส่งให้เพื่อนด้วยนะครับ"))
     }
 
     @Test

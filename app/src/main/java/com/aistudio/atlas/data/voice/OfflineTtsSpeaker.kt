@@ -37,9 +37,9 @@ class OfflineTtsSpeaker(
     private val synthQueue = LinkedBlockingQueue<SynthRequest>()
     private val playbackQueue = LinkedBlockingQueue<AudioClip>()
 
-    // Touched only on the synth thread.
-    private var engineLanguage: String? = null
-    private var engine: OfflineTts? = null
+    // Touched only on the synth thread. Keep one engine per language so mixed
+    // Thai/English replies do not reload a 100 MB model on every sentence.
+    private val engines = mutableMapOf<String, OfflineTts>()
 
     private val synthThread = Thread({ synthLoop() }, "atlas-tts-synth").apply {
         isDaemon = true
@@ -143,14 +143,14 @@ class OfflineTtsSpeaker(
                 }
             }
         } finally {
-            releaseEngine()
+            releaseEngines()
         }
     }
 
     private fun synthesize(text: String, language: String, requestEpoch: Long): GeneratedAudio? {
         if (synchronized(lock) { epoch } != requestEpoch) return null
         ensureEngine(language)
-        val current = engine ?: throw IllegalStateException("TTS engine not loaded")
+        val current = engines[language] ?: throw IllegalStateException("TTS engine not loaded")
         val chunks = chunkForSpeech(text, MAX_SYNTH_CHARS)
         if (chunks.isEmpty()) return null
         if (chunks.size == 1) return current.generate(chunks[0], 0, 1.0f)
@@ -175,8 +175,7 @@ class OfflineTtsSpeaker(
     }
 
     private fun ensureEngine(language: String) {
-        if (engine != null && engineLanguage == language) return
-        releaseEngine()
+        if (engines.containsKey(language)) return
         val title = when (language) {
             "th" -> if (isThaiUi) "เสียงไทย" else "Thai voice"
             else -> if (isThaiUi) "เสียงอังกฤษ" else "English voice"
@@ -215,18 +214,16 @@ class OfflineTtsSpeaker(
         // Passing AssetManager would make sherpa-onnx resolve the absolute
         // model/tokens paths as APK asset names and fail to create the engine.
         val created = OfflineTts(assetManager = null, config = config)
-        engine = created
-        engineLanguage = language
+        engines[language] = created
         debugLog("offline tts ready lang=" + language + " sampleRate=" + created.sampleRate())
     }
 
-    private fun releaseEngine() {
-        val current = engine
-        engine = null
-        engineLanguage = null
-        if (current != null) {
+    private fun releaseEngines() {
+        val current = engines.values.toList()
+        engines.clear()
+        for (tts in current) {
             try {
-                current.release()
+                tts.release()
             } catch (_: Throwable) {
             }
         }
