@@ -161,7 +161,8 @@ class VoiceCallController(
             }
             try {
                 speechController?.start(Locale.getDefault())
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                container.debugLog("voice start threw: " + e.stackTraceToString().take(1500))
                 recognizerActive = false
                 handleVoiceError(SpeechRecognizer.ERROR_CLIENT)
             }
@@ -180,7 +181,8 @@ class VoiceCallController(
             }
             try {
                 speechController?.start(Locale.getDefault())
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                container.debugLog("voice start threw: " + e.stackTraceToString().take(1500))
                 recognizerActive = false
                 handleVoiceError(SpeechRecognizer.ERROR_CLIENT)
             }
@@ -343,6 +345,7 @@ class VoiceCallController(
 
     private fun handleVoiceError(code: Int) {
         if (!_state.value.inCall) return
+        container.debugLog("voice error code=" + code + " state=" + _state.value.state)
         recognizerActive = false
         if (_state.value.state == VoiceCallState.Speaking) {
             listeningRetryJob?.cancel()
