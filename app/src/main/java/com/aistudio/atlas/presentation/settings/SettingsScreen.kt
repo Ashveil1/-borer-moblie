@@ -107,6 +107,7 @@ fun SettingsScreen(viewModel: AtlasViewModel) {
         rows += Triple(Manifest.permission.CALL_PHONE, "Phone call", "โทรออก")
         rows += Triple(Manifest.permission.ACCESS_FINE_LOCATION, "Location", "ตำแหน่ง")
         rows += Triple(Manifest.permission.CAMERA, "Camera (torch/photos)", "กล้อง (ไฟฉาย/รูป)")
+        rows += Triple(Manifest.permission.RECORD_AUDIO, "Microphone (voice call)", "ไมโครโฟน (โทรคุย)")
         if (Build.VERSION.SDK_INT >= 33) {
             rows += Triple(Manifest.permission.POST_NOTIFICATIONS, "Notifications", "การแจ้งเตือน")
         }

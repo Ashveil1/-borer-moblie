@@ -36,4 +36,5 @@
     <string name="granted">Granted</string>
     <string name="not_granted">Not granted</string>
     <string name="cancel">Cancel</string>
+    <string name="voice_call">Voice call</string>
 </resources>

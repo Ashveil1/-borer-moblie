@@ -1,5 +1,12 @@
 package com.aistudio.atlas.presentation.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +50,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -89,6 +97,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.startVoiceCall() else viewModel.voicePermissionDenied()
+    }
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
@@ -132,6 +145,17 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize().imePadding()) {
+    if (voiceState.inCall) {
+        VoiceCallOverlay(
+            state = voiceState,
+            onInterrupt = { viewModel.interruptVoice() },
+            onRetry = {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (granted) viewModel.interruptVoice() else voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onEnd = { viewModel.endVoiceCall() }
+        )
+    } else {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -222,6 +246,16 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                     )
                 )
                 Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (granted) viewModel.startVoiceCall() else voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag("chat_voice_call")
+                ) {
+                    Icon(Icons.Filled.Mic, contentDescription = if (isThai) "\u0e42\u0e17\u0e23\u0e04\u0e38\u0e22\u0e14\u0e49\u0e27\u0e22\u0e40\u0e2a\u0e35\u0e22\u0e07" else "Voice call")
+                }
                 FilledIconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -250,9 +284,10 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
             }
         }
     }
+    }
 
         AnimatedVisibility(
-            visible = showScrollFab && state.messages.isNotEmpty(),
+            visible = showScrollFab && !voiceState.inCall && state.messages.isNotEmpty(),
             enter = fadeIn() + scaleIn(),
             exit = fadeOut() + scaleOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp)
