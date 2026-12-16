@@ -1,5 +1,10 @@
 package com.aistudio.atlas.presentation
 
+import com.aistudio.atlas.presentation.components.ModelPickerSheet
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
@@ -12,7 +17,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -26,6 +30,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -84,6 +90,8 @@ fun AtlasApp(viewModel: AtlasViewModel) {
     }
     var tabName by rememberSaveable { mutableStateOf(MainTab.CHAT.name) }
     val tab = runCatching { MainTab.valueOf(tabName) }.getOrDefault(MainTab.CHAT)
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var showModelPicker by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = colorScheme) {
         val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -115,10 +123,17 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = if (isThai) "\u0e40\u0e1b\u0e34\u0e14\u0e40\u0e21\u0e19\u0e39" else "Open navigation menu")
+                    title = {
+                        val active = settings.activeProvider()
+                        val modelLabel = active?.model?.takeIf { it.isNotBlank() } ?: active?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.app_name)
+                        val effortLabel = active?.reasoningEffort?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "auto" }
+                        TextButton(onClick = { showModelPicker = true }) {
+                            Text(modelLabel, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace), maxLines = 1)
+                            if (effortLabel != null) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(effortLabel, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+                            }
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     },
                     actions = {
@@ -166,5 +181,24 @@ fun AtlasApp(viewModel: AtlasViewModel) {
             }
         }
         }
+
+    if (showModelPicker) {
+        ModelPickerSheet(
+            viewModel = viewModel,
+            settings = settings,
+            onDismiss = { showModelPicker = false },
+            onApply = { provider, model, effort ->
+                viewModel.saveSettings(
+                    settings.copy(
+                        activeProviderId = provider.id,
+                        providers = settings.providers.map { existing ->
+                            if (existing.id == provider.id) existing.copy(model = model, reasoningEffort = effort) else existing
+                        }
+                    )
+                )
+                showModelPicker = false
+            }
+        )
+    }
     }
 }
