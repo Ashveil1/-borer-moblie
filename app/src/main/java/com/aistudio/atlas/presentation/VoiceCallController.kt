@@ -402,6 +402,7 @@ class VoiceCallController(
         _state.update { it.copy(state = VoiceCallState.Listening, userPartial = "", errorMessage = "") }
         recognizerActive = true
         val recorder = VadRecorder(
+            context = container.appContext,
             onLevel = { level ->
                 if (_state.value.inCall && kotlin.math.abs(level - _state.value.audioLevel) > 0.04f) {
                     _state.update { it.copy(audioLevel = level) }

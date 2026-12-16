@@ -1,6 +1,10 @@
 package com.aistudio.atlas.data.voice
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioFormat
+import androidx.core.content.ContextCompat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.ByteArrayOutputStream
@@ -33,6 +37,7 @@ fun buildWavHeader(dataSize: Int, sampleRate: Int = 16000): ByteArray {
 }
 
 class VadRecorder(
+    private val context: Context,
     private val onLevel: (Float) -> Unit,
     private val onSpeechEnd: (File) -> Unit,
     private val onError: (String) -> Unit
@@ -61,6 +66,10 @@ class VadRecorder(
     private fun runLoop(file: File) {
         var recorder: AudioRecord? = null
         try {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                if (!cancelled) onError("microphone permission not granted")
+                return
+            }
             val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val audioRecord = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
