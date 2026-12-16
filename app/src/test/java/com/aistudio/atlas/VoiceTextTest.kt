@@ -3,6 +3,7 @@ package com.aistudio.atlas
 import com.aistudio.atlas.data.voice.chunkForSpeech
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
+import com.aistudio.atlas.data.voice.buildWavHeader
 import com.aistudio.atlas.data.voice.stripMarkdownForSpeech
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,6 +39,19 @@ class VoiceTextTest {
         assertTrue(isLikelyEcho("the cat sits on the mat", "Well, the cat sits on the mat today."))
         assertTrue(!isLikelyEcho("หยุดก่อน เปลี่ยนไปเปิดยูทูบ", "กำลังเปิดไฟล์เอกสารให้ครับ"))
         assertTrue(!isLikelyEcho("ok", "ok fine then"))
+    }
+
+    @Test
+    fun wavHeaderIsWellFormed() {
+        val header = buildWavHeader(3200, 16000)
+        assertEquals(44, header.size)
+        assertEquals("RIFF", header.copyOfRange(0, 4).decodeToString())
+        assertEquals("WAVE", header.copyOfRange(8, 12).decodeToString())
+        assertEquals("data", header.copyOfRange(36, 40).decodeToString())
+        val dataSize = (0..3).fold(0) { acc, i -> acc or ((header[40 + i].toInt() and 0xff) shl (8 * i)) }
+        assertEquals(3200, dataSize)
+        val sampleRate = (0..3).fold(0) { acc, i -> acc or ((header[24 + i].toInt() and 0xff) shl (8 * i)) }
+        assertEquals(16000, sampleRate)
     }
 
     @Test

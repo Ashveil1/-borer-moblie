@@ -1,0 +1,133 @@
+package com.aistudio.atlas.data.voice
+
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.sqrt
+
+fun buildWavHeader(dataSize: Int, sampleRate: Int = 16000): ByteArray {
+    val out = ByteArrayOutputStream()
+    fun le16(value: Int) {
+        out.write(value and 0xff)
+        out.write((value shr 8) and 0xff)
+    }
+    fun le32(value: Int) {
+        for (shift in 0..3) out.write((value shr (8 * shift)) and 0xff)
+    }
+    out.write("RIFF".toByteArray(Charsets.US_ASCII))
+    le32(36 + dataSize)
+    out.write("WAVE".toByteArray(Charsets.US_ASCII))
+    out.write("fmt ".toByteArray(Charsets.US_ASCII))
+    le32(16)
+    le16(1)
+    le16(1)
+    le32(sampleRate)
+    le32(sampleRate * 2)
+    le16(2)
+    le16(16)
+    out.write("data".toByteArray(Charsets.US_ASCII))
+    le32(dataSize)
+    return out.toByteArray()
+}
+
+class VadRecorder(
+    private val onLevel: (Float) -> Unit,
+    private val onSpeechEnd: (File) -> Unit,
+    private val onError: (String) -> Unit
+) {
+    @Volatile private var running = false
+    @Volatile private var cancelled = false
+    private var thread: Thread? = null
+    private val pcm = ByteArrayOutputStream()
+
+    fun start(file: File) {
+        if (running) return
+        cancelled = false
+        synchronized(pcm) { pcm.reset() }
+        running = true
+        thread = Thread { runLoop(file) }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    fun cancel() {
+        cancelled = true
+        running = false
+    }
+
+    private fun runLoop(file: File) {
+        var recorder: AudioRecord? = null
+        try {
+            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioRecord.CHANNEL_IN_MONO, AudioRecord.ENCODING_PCM_16BIT)
+            val audioRecord = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioRecord.CHANNEL_IN_MONO,
+                AudioRecord.ENCODING_PCM_16BIT,
+                (minBuffer * 2).coerceAtLeast(CHUNK_SAMPLES * 2)
+            )
+            recorder = audioRecord
+            if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                if (!cancelled) onError("audio recorder not initialized")
+                return
+            }
+            audioRecord.startRecording()
+            val buffer = ShortArray(CHUNK_SAMPLES)
+            var heardMs = 0L
+            val startedAt = System.currentTimeMillis()
+            var lastSpeechAt = startedAt
+            while (running) {
+                val read = audioRecord.read(buffer, 0, buffer.size)
+                if (read <= 0) continue
+                synchronized(pcm) {
+                    for (i in 0 until read) {
+                        pcm.write(buffer[i].toInt() and 0xff)
+                        pcm.write((buffer[i].toInt() shr 8) and 0xff)
+                    }
+                }
+                var sumSq = 0.0
+                for (i in 0 until read) {
+                    val value = buffer[i] / 32768.0
+                    sumSq += value * value
+                }
+                val rms = sqrt(sumSq / read)
+                onLevel((rms * 3).toFloat().coerceIn(0f, 1f))
+                val now = System.currentTimeMillis()
+                if (rms > SPEECH_RMS_THRESHOLD) {
+                    heardMs += read * 1000L / SAMPLE_RATE
+                    lastSpeechAt = now
+                }
+                if (heardMs >= MIN_SPEECH_MS && now - lastSpeechAt > SILENCE_END_MS) break
+                if (now - startedAt > MAX_RECORD_MS) break
+            }
+            if (!cancelled && heardMs >= MIN_SPEECH_MS) {
+                val data = synchronized(pcm) { pcm.toByteArray() }
+                file.parentFile?.mkdirs()
+                file.writeBytes(buildWavHeader(data.size, SAMPLE_RATE) + data)
+                onSpeechEnd(file)
+            } else if (!cancelled) {
+                onError("no speech detected")
+            }
+        } catch (e: Exception) {
+            if (!cancelled) onError(e.message ?: "recording failed")
+        } finally {
+            running = false
+            try {
+                recorder?.stop()
+            } catch (_: Exception) {
+            }
+            recorder?.release()
+        }
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 16000
+        private const val CHUNK_SAMPLES = 1600
+        private const val SPEECH_RMS_THRESHOLD = 0.02
+        private const val MIN_SPEECH_MS = 300L
+        private const val SILENCE_END_MS = 800L
+        private const val MAX_RECORD_MS = 30_000L
+    }
+}

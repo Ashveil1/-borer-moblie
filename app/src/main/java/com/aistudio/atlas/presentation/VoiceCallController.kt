@@ -5,6 +5,8 @@ import android.content.Intent
 import android.speech.SpeechRecognizer
 import com.aistudio.atlas.data.voice.AndroidSpeechController
 import com.aistudio.atlas.data.voice.AndroidTtsController
+import com.aistudio.atlas.data.voice.VadRecorder
+import com.aistudio.atlas.data.shell.RootShell
 import com.aistudio.atlas.data.voice.isLikelyEcho
 import com.aistudio.atlas.data.voice.lastSentenceEnd
 import com.aistudio.atlas.data.voice.stripMarkdownForSpeech
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -43,6 +46,8 @@ class VoiceCallController(
     private var spokenUpTo = 0
     private var spokenCharsTotal = 0
     private var recognizerActive = false
+    private var useRecorder = false
+    private var vadRecorder: VadRecorder? = null
 
     fun onToolStart() {
         if (!_state.value.inCall) return
@@ -87,6 +92,8 @@ class VoiceCallController(
         listeningRetryJob?.cancel()
         recognizerActive = false
         stopSpeakingInternal()
+        vadRecorder?.cancel()
+        vadRecorder = null
         speechController?.cancel()
         speechController?.destroy()
         speechController = null
@@ -148,6 +155,10 @@ class VoiceCallController(
 
     private fun startListening(clearPartial: Boolean = true) {
         if (!_state.value.inCall) return
+        if (useRecorder) {
+            startRecorderListening()
+            return
+        }
         if (recognizerActive) {
             _state.update {
                 it.copy(state = VoiceCallState.Listening, errorMessage = if (clearPartial) "" else it.errorMessage)
@@ -174,6 +185,7 @@ class VoiceCallController(
     }
 
     private fun startBargeListening() {
+        if (useRecorder) return
         if (!_state.value.inCall) return
         if (_state.value.state != VoiceCallState.Speaking) return
         if (recognizerActive) return
@@ -351,6 +363,14 @@ class VoiceCallController(
         if (!_state.value.inCall) return
         container.debugLog("voice error code=" + code + " state=" + _state.value.state)
         recognizerActive = false
+        if (code == SpeechRecognizer.ERROR_CLIENT && !useRecorder) {
+            useRecorder = true
+            container.debugLog("voice recorder fallback engaged")
+            if (_state.value.state == VoiceCallState.Speaking) return
+            _state.update { it.copy(state = VoiceCallState.Listening, errorMessage = "") }
+            startRecorderListening()
+            return
+        }
         if (_state.value.state == VoiceCallState.Speaking) {
             listeningRetryJob?.cancel()
             listeningRetryJob = scope.launch {
@@ -373,6 +393,75 @@ class VoiceCallController(
         } else {
             _state.update {
                 it.copy(state = VoiceCallState.Error, errorMessage = voiceErrorText(code))
+            }
+        }
+    }
+
+    private fun startRecorderListening() {
+        if (!_state.value.inCall || recognizerActive) return
+        _state.update { it.copy(state = VoiceCallState.Listening, userPartial = "", errorMessage = "") }
+        recognizerActive = true
+        val recorder = VadRecorder(
+            onLevel = { level ->
+                if (_state.value.inCall && kotlin.math.abs(level - _state.value.audioLevel) > 0.04f) {
+                    _state.update { it.copy(audioLevel = level) }
+                }
+            },
+            onSpeechEnd = { file ->
+                recognizerActive = false
+                transcribeAndBegin(file)
+            },
+            onError = { message ->
+                recognizerActive = false
+                container.debugLog("voice recorder failed: " + message)
+                if (message == "no speech detected" && _state.value.inCall) {
+                    startRecorderListening()
+                    return@VadRecorder
+                }
+                if (_state.value.inCall) {
+                    _state.update {
+                        it.copy(
+                            state = VoiceCallState.Error,
+                            errorMessage = voiceText(
+                                "Voice recording failed. Check the microphone permission, then Try again.",
+                                "อัดเสียงไม่สำเร็จ เช็กสิทธิ์ไมโครโฟนแล้วลองอีกครั้ง"
+                            )
+                        )
+                    }
+                }
+            }
+        )
+        vadRecorder = recorder
+        val file = File(container.workspace, ".atlas-voice/turn-" + System.currentTimeMillis() + ".wav")
+        scope.launch(Dispatchers.IO) {
+            container.debugLog("voice recorder started file=" + file.name)
+            recorder.start(file)
+        }
+    }
+
+    private fun transcribeAndBegin(wavFile: File) {
+        scope.launch(Dispatchers.IO) {
+            _state.update { it.copy(state = VoiceCallState.Thinking, errorMessage = "") }
+            val language = if (Locale.getDefault().language == "th") "th" else "auto"
+            val command = "rm -f /root/atlas-turn.txt; " +
+                "cp " + RootShell.shellQuote(wavFile.absolutePath) + " /root/atlas-turn.wav && " +
+                "/usr/local/bin/whisper-cli -m /root/models/ggml-base.bin -f /root/atlas-turn.wav -l " + language +
+                " -otxt -of /root/atlas-turn -nt -np >/dev/null 2>&1; " +
+                "cat /root/atlas-turn.txt 2>/dev/null"
+            val result = container.shell.exec(command, "", 240)
+            val text = result.output.trim()
+            container.debugLog(
+                "voice transcribe exit=" + result.exitCode + " chars=" + text.length +
+                    " mode=" + result.mode + " out=" + text.take(120).replace("\n", " ")
+            )
+            withContext(Dispatchers.Main) {
+                if (!_state.value.inCall) return@withContext
+                if (text.isBlank()) {
+                    container.debugLog("voice transcribe empty, listening again")
+                    startListening()
+                } else {
+                    beginVoiceTurn(text)
+                }
             }
         }
     }
@@ -411,6 +500,8 @@ class VoiceCallController(
 
     fun destroy() {
         listeningRetryJob?.cancel()
+        vadRecorder?.cancel()
+        vadRecorder = null
         speechController?.destroy()
         speechController = null
         ttsController?.shutdown()
