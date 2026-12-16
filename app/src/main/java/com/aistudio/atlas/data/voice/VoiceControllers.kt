@@ -7,6 +7,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
@@ -29,6 +30,7 @@ class AndroidSpeechController(
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
+                Log.e("AtlasVoice", "recognizer error code=" + error)
                 errorCallback(error)
             }
 
@@ -57,7 +59,8 @@ class AndroidSpeechController(
         }
         try {
             recognizer.startListening(intent)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("AtlasVoice", "startListening threw", e)
             errorCallback(SpeechRecognizer.ERROR_CLIENT)
         }
     }
