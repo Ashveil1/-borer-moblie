@@ -93,6 +93,9 @@ class AndroidTtsSynthesizer(
             }
         }
         if (!ok) {
+            if (status != TextToSpeech.SUCCESS || engine == null) {
+                debugLog("system tts init failed status=" + status + " enginePresent=" + (engine != null))
+            }
             runCatching { engine?.shutdown() }
             if (tts === engine) tts = null
         } else if (engine != null) {
