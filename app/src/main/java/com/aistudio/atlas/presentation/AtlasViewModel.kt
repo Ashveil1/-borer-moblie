@@ -181,7 +181,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(error = null) }
     }
 
-    fun startVoiceCall() = voiceCall.startVoiceCall()
+    fun startVoiceCall(context: android.content.Context = container.appContext) = voiceCall.startVoiceCall(context)
 
     fun endVoiceCall() = voiceCall.endVoiceCall()
 

@@ -1,5 +1,6 @@
 package com.aistudio.atlas.presentation
 
+import android.content.Context
 import android.content.Intent
 import android.speech.SpeechRecognizer
 import com.aistudio.atlas.data.voice.AndroidSpeechController
@@ -55,10 +56,10 @@ class VoiceCallController(
         handleVoiceStreamDelta(fullText)
     }
 
-    fun startVoiceCall() {
+    fun startVoiceCall(speechContext: Context = container.appContext) {
         if (_state.value.inCall || isBusy()) return
         try {
-            ensureVoiceControllers()
+            ensureVoiceControllers(speechContext)
         } catch (_: Exception) {
             _state.update {
                 it.copy(
@@ -87,6 +88,8 @@ class VoiceCallController(
         recognizerActive = false
         stopSpeakingInternal()
         speechController?.cancel()
+        speechController?.destroy()
+        speechController = null
         ttsController?.stop()
         _state.value = VoiceUiState()
         if (isBusy()) stopRun()
@@ -116,10 +119,10 @@ class VoiceCallController(
         }
     }
 
-    private fun ensureVoiceControllers() {
+    private fun ensureVoiceControllers(speechContext: Context) {
         if (speechController == null) {
             speechController = AndroidSpeechController(
-                container.appContext,
+                speechContext,
                 partialCallback = { partial -> handleVoicePartial(partial) },
                 finalCallback = { text -> handleVoiceFinal(text) },
                 errorCallback = { code -> handleVoiceError(code) },

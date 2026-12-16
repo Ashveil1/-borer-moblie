@@ -100,7 +100,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.startVoiceCall() else viewModel.voicePermissionDenied()
+        if (granted) viewModel.startVoiceCall(context) else viewModel.voicePermissionDenied()
     }
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -251,7 +251,7 @@ fun ChatScreen(viewModel: AtlasViewModel, onOpenHistory: () -> Unit) {
                 IconButton(
                     onClick = {
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (granted) viewModel.startVoiceCall() else voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        if (granted) viewModel.startVoiceCall(context) else voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     enabled = !state.busy,
                     modifier = Modifier.testTag("chat_voice_call")

@@ -18,7 +18,7 @@ class AndroidSpeechController(
     private val errorCallback: (Int) -> Unit,
     private val rmsCallback: (Float) -> Unit = {}
 ) {
-    private val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+    private val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
 
     init {
         recognizer.setRecognitionListener(object : RecognitionListener {
