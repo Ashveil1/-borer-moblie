@@ -89,7 +89,16 @@ Java_com_aistudio_atlas_data_voice_WhisperBridge_nativeDecode(
     params.temperature_inc = 0.0f;
     params.language = language_str.empty() ? "auto" : language_str.c_str();
     params.initial_prompt = prompt_str.empty() ? nullptr : prompt_str.c_str();
-    params.audio_ctx = 0;
+    // Short voice turns do not need the full 30s encoder window. One audio_ctx
+    // position is about 20ms of audio; keep a 2s margin so speech is never cut.
+    const int max_audio_ctx = whisper_n_audio_ctx(ctx);
+    if (max_audio_ctx > 0) {
+        const int audio_seconds = (count + WHISPER_SAMPLE_RATE - 1) / WHISPER_SAMPLE_RATE;
+        const int needed_ctx = audio_seconds * 50 + 100;
+        params.audio_ctx = std::min(max_audio_ctx, std::max(256, needed_ctx));
+    } else {
+        params.audio_ctx = 0;
+    }
 
     const int rc = whisper_full(ctx, params, samples.data(), count);
     if (rc != 0) return nullptr;

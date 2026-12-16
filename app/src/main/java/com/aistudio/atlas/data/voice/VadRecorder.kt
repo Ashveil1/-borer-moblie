@@ -97,16 +97,20 @@ class VadRecorder(
             audioRecord.startRecording()
             val buffer = ShortArray(CHUNK_SAMPLES)
             var heardMs = 0L
-            val startedAt = System.currentTimeMillis()
+            var firstSpeechByte = -1
+            var lastSpeechByte = 0
+            var startedAt = System.currentTimeMillis()
             var lastSpeechAt = startedAt
             while (running) {
                 val read = audioRecord.read(buffer, 0, buffer.size)
                 if (read <= 0) continue
-                synchronized(pcm) {
+                val frameStart = synchronized(pcm) {
+                    val offset = pcm.size()
                     for (i in 0 until read) {
                         pcm.write(buffer[i].toInt() and 0xff)
                         pcm.write((buffer[i].toInt() shr 8) and 0xff)
                     }
+                    offset
                 }
                 var sumSq = 0.0
                 for (i in 0 until read) {
@@ -126,12 +130,30 @@ class VadRecorder(
                     resetAfterMs = SPEECH_RESET_MS,
                     minSpeechMs = MIN_SPEECH_MS
                 )
-                if (rms > SPEECH_RMS_THRESHOLD) lastSpeechAt = now
+                if (rms > SPEECH_RMS_THRESHOLD) {
+                    if (firstSpeechByte < 0) firstSpeechByte = frameStart
+                    lastSpeechByte = frameStart + read * 2
+                    lastSpeechAt = now
+                } else if (heardMs == 0L) {
+                    firstSpeechByte = -1
+                    lastSpeechByte = 0
+                }
                 if (heardMs >= MIN_SPEECH_MS && now - lastSpeechAt > SILENCE_END_MS) break
-                if (now - startedAt > MAX_RECORD_MS) break
+                if (now - startedAt > MAX_RECORD_MS) {
+                    if (heardMs >= MIN_SPEECH_MS) break
+                    // Idle timeout: drop buffered noise and keep listening on the
+                    // same AudioRecord so there is no dead gap between retries.
+                    synchronized(pcm) { pcm.reset() }
+                    heardMs = 0L
+                    firstSpeechByte = -1
+                    lastSpeechByte = 0
+                    startedAt = now
+                    lastSpeechAt = now
+                }
             }
             if (!cancelled && heardMs >= MIN_SPEECH_MS) {
-                val data = synchronized(pcm) { pcm.toByteArray() }
+                val raw = synchronized(pcm) { pcm.toByteArray() }
+                val data = trimSpeechPcm(raw, firstSpeechByte, lastSpeechByte, SAMPLE_RATE)
                 file.parentFile?.mkdirs()
                 file.writeBytes(buildWavHeader(data.size, SAMPLE_RATE) + data)
                 onSpeechEnd(file, pcm16BytesToShorts(data))
@@ -155,7 +177,7 @@ class VadRecorder(
         private const val CHUNK_SAMPLES = 1600
         private const val SPEECH_RMS_THRESHOLD = 0.02
         private const val MIN_SPEECH_MS = 500L
-        private const val SILENCE_END_MS = 800L
+        private const val SILENCE_END_MS = 600L
         private const val SPEECH_RESET_MS = 600L
         private const val MAX_RECORD_MS = 30_000L
     }

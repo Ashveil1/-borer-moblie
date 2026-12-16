@@ -26,7 +26,7 @@ import java.util.Locale
 class VoiceCallController(
     private val container: AppContainer,
     private val scope: CoroutineScope,
-    private val sendTurn: (String, ((String?) -> Unit)?) -> Unit,
+    private val sendTurn: (String, Boolean, ((String?) -> Unit)?) -> Unit,
     private val isBusy: () -> Boolean,
     private val stopRun: () -> Unit,
     private val lastAssistantText: () -> String
@@ -278,7 +278,7 @@ class VoiceCallController(
         val turnStartMs = System.currentTimeMillis()
         _state.update { it.copy(state = VoiceCallState.Thinking, userPartial = clean, errorMessage = "") }
         val prompt = if (_state.value.screenMode) screenGuidancePrompt(clean) else clean
-        sendTurn(prompt) { result ->
+        sendTurn(prompt, true) { result ->
             if (_state.value.inCall && awaitingVoiceTurn && generation == turnGeneration) {
                 finishVoiceTurn(result, turnStartMs)
             }

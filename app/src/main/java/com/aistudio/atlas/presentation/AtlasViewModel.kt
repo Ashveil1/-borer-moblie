@@ -45,7 +45,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
     private val voiceCall = VoiceCallController(
         container = container,
         scope = viewModelScope,
-        sendTurn = { turnText, callback -> send(turnText, callback) },
+        sendTurn = { turnText, voiceMode, callback -> send(turnText, callback, voiceMode) },
         isBusy = { _state.value.busy },
         stopRun = { stop() },
         lastAssistantText = { _state.value.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty() }
@@ -109,7 +109,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun send(text: String, onFinished: ((String?) -> Unit)? = null) {
+    fun send(text: String, onFinished: ((String?) -> Unit)? = null, voiceMode: Boolean = false) {
         val clean = text.trim()
         if (clean.isEmpty() || _state.value.busy) return
         val beforeMaxId = _state.value.messages.maxOfOrNull { it.id } ?: 0L
@@ -123,6 +123,7 @@ class AtlasViewModel(private val container: AppContainer) : ViewModel() {
                 container.engine.run(
                     sessionId = sessionId,
                     userText = clean,
+                    voiceMode = voiceMode,
                     events = EngineEvents(
                         onToolStart = { _, _ ->
                             val preamble = _state.value.streamingText

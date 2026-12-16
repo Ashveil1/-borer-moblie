@@ -1,7 +1,7 @@
 package com.aistudio.atlas.presentation
 
 import com.aistudio.atlas.data.voice.VoiceSpeaker
-import com.aistudio.atlas.data.voice.lastSentenceEnd
+import com.aistudio.atlas.data.voice.speechChunkCut
 import com.aistudio.atlas.data.voice.stripMarkdownForSpeech
 
 class VoiceTurnSpeaker(
@@ -40,13 +40,8 @@ class VoiceTurnSpeaker(
         if (muted) return
         if (fullText.length < spokenUpTo) spokenUpTo = 0
         val window = fullText.substring(spokenUpTo)
-        var cut = lastSentenceEnd(window)
-        if (cut < 0) {
-            if (window.length < 120) return
-            val space = window.lastIndexOf(' ', 119)
-            if (space <= 60) return
-            cut = space
-        }
+        val cut = speechChunkCut(window, firstChunk = spokenUpTo == 0)
+        if (cut < 0) return
         val rawPiece = window.substring(0, cut + 1)
         spokenUpTo += rawPiece.length
         val piece = stripMarkdownForSpeech(rawPiece)

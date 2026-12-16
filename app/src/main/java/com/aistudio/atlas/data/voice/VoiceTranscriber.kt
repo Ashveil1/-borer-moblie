@@ -20,7 +20,8 @@ class VoiceTranscriber(
             val elapsed = System.currentTimeMillis() - localStarted
             debugLog(
                 "voice transcribe exit=0 chars=" + localText.length + " lang=" + language + " mode=local-whisper" +
-                    " ms=" + elapsed + " out=" + localText.take(120).replace("\n", " ")
+                    " audioMs=" + (pcm.size * 1000L / 16000) + " ms=" + elapsed +
+                    " out=" + localText.take(120).replace("\n", " ")
             )
             return localText
         }

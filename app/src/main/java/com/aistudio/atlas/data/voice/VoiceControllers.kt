@@ -58,6 +58,42 @@ fun lastSentenceEnd(text: String): Int {
     return result
 }
 
+private const val FIRST_CHUNK_MIN = 20
+private const val FIRST_CHUNK_MAX = 90
+private const val NEXT_CHUNK_MIN = 48
+private const val NEXT_CHUNK_MAX = 120
+
+fun speechChunkCut(window: String, firstChunk: Boolean = true): Int {
+    val sentence = lastSentenceEnd(window)
+    if (sentence >= 0) return sentence
+    val minLen = if (firstChunk) FIRST_CHUNK_MIN else NEXT_CHUNK_MIN
+    val maxLen = if (firstChunk) FIRST_CHUNK_MAX else NEXT_CHUNK_MAX
+    if (window.length < minLen) return -1
+    val limit = minOf(window.length - 1, maxLen - 1)
+    for (index in limit downTo minLen / 2) {
+        val ch = window[index]
+        if (ch == ' ' || ch == '\n' || ch == '\t' || ch == ',' || ch == '\uFF0C' ||
+            ch == ';' || ch == ':' || ch == '\u3001'
+        ) return index
+    }
+    return if (window.length >= maxLen) limit else -1
+}
+
+fun trimSpeechPcm(
+    data: ByteArray,
+    firstSpeechByte: Int,
+    lastSpeechByte: Int,
+    sampleRate: Int = 16000
+): ByteArray {
+    if (firstSpeechByte < 0 || lastSpeechByte <= firstSpeechByte) return data
+    val leadBytes = sampleRate * 2 * 150 / 1000
+    val tailBytes = sampleRate * 2 * 350 / 1000
+    val start = (firstSpeechByte - leadBytes).coerceAtLeast(0) and 1.inv()
+    val end = (lastSpeechByte + tailBytes).coerceAtMost(data.size) and 1.inv()
+    if (end <= start) return data
+    return data.copyOfRange(start, end)
+}
+
 fun isLikelyEcho(heard: String, spoken: String): Boolean {
     val h = normalizeForEcho(heard)
     val s = normalizeForEcho(spoken)

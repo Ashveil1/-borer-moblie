@@ -8,7 +8,9 @@ import com.aistudio.atlas.data.voice.nextSpeechHeardMs
 import com.aistudio.atlas.data.voice.buildWavHeader
 import com.aistudio.atlas.data.voice.detectTtsLanguage
 import com.aistudio.atlas.data.voice.pcm16BytesToShorts
+import com.aistudio.atlas.data.voice.speechChunkCut
 import com.aistudio.atlas.data.voice.stripMarkdownForSpeech
+import com.aistudio.atlas.data.voice.trimSpeechPcm
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,5 +110,27 @@ class VoiceTextTest {
         assertEquals(-1, lastSentenceEnd("price 1.5mm today"))
         assertEquals(-1, lastSentenceEnd("price 1."))
         assertEquals(8, lastSentenceEnd("cost 1.5. next"))
+    }
+
+    @Test
+    fun speechChunkCutStreamsEarlyClauses() {
+        assertEquals(2, speechChunkCut("Hi. next"))
+        assertEquals(-1, speechChunkCut("hello"))
+        val clause = speechChunkCut("Hello there, this is a test")
+        assertTrue(clause in 10..26)
+        val thai = "ก".repeat(100)
+        assertEquals(89, speechChunkCut(thai))
+        assertTrue(speechChunkCut("word ".repeat(6)) >= 0)
+        assertEquals(-1, speechChunkCut("Hello there, this is a test", firstChunk = false))
+        val spaced = "a".repeat(30) + " " + "b".repeat(30)
+        assertEquals(30, speechChunkCut(spaced, firstChunk = false))
+    }
+
+    @Test
+    fun trimSpeechPcmKeepsSpeechAndSlimPadding() {
+        val raw = ByteArray(16000 * 2 * 3) { it.toByte() }
+        val trimmed = trimSpeechPcm(raw, 32000, 64000, 16000)
+        assertArrayEquals(raw.copyOfRange(27200, 75200), trimmed)
+        assertEquals(raw.size, trimSpeechPcm(raw, -1, 0, 16000).size)
     }
 }

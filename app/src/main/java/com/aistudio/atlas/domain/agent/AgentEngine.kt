@@ -101,15 +101,20 @@ class AgentEngine(
     private val debugLog: (String) -> Unit = {}
 ) {
 
-    suspend fun run(sessionId: Long, userText: String, events: EngineEvents = EngineEvents()) {
+    suspend fun run(
+        sessionId: Long,
+        userText: String,
+        events: EngineEvents = EngineEvents(),
+        voiceMode: Boolean = false
+    ) {
         val settings = settingsProvider()
         val history = sanitizeToolHistory(sessions.sessionMessages(sessionId).map { it.toChatMessage() })
         sessions.addMessage(sessionId, ChatRole.USER.wire, userText)
         events.onUserMessage()
-        debugLog("run start session=$sessionId history=${history.size}")
+        debugLog("run start session=$sessionId history=${history.size} voice=$voiceMode")
 
         var messages = mutableListOf<ChatMessage>()
-        messages += ChatMessage(ChatRole.SYSTEM, buildSystemPrompt(userText, settings))
+        messages += ChatMessage(ChatRole.SYSTEM, buildSystemPrompt(userText, settings, voiceMode))
         messages += history
         messages += ChatMessage(ChatRole.USER, userText)
 
@@ -303,7 +308,7 @@ class AgentEngine(
         return compacted
     }
 
-    private suspend fun buildSystemPrompt(userText: String, settings: AppSettings): String {
+    private suspend fun buildSystemPrompt(userText: String, settings: AppSettings, voiceMode: Boolean): String {
         val nowText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
         val skillList = runCatching { skills.allSkills() }.getOrDefault(emptyList())
         val memoryHits = runCatching { memory.searchMemory(userText) }.getOrDefault(emptyList())
@@ -313,6 +318,11 @@ class AgentEngine(
         return buildString {
             appendLine("You are Atlas, a personal AI agent running on the user's rooted Android phone.")
             appendLine("Language: reply in the same language the user writes in (Thai or English; mirror code-switching if they mix). Tool names stay English.")
+            if (voiceMode) {
+                appendLine("Live voice call mode: your reply is read aloud by TTS.")
+                appendLine("- Answer immediately and briefly (usually 1-2 short sentences). Do not narrate reasoning, lists, markdown, or steps unless asked.")
+                appendLine("- If a tool is needed, say one short progress phrase before calling it, then report the result briefly.")
+            }
             appendLine("How you work:")
             appendLine("- If the request is unclear, or a needed target/path/recipient/value is ambiguous, ask ONE short clarifying question and stop. Do not guess missing parameters.")
             appendLine("- Otherwise keep working: when a tool fails, read its error, adjust approach, and retry with another method. Continue until the task is actually done. Never claim success without evidence from tool outputs.")
