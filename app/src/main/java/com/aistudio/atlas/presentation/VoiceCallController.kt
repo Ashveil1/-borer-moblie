@@ -289,8 +289,8 @@ class VoiceCallController(
         try {
             val dir = File(container.workspace, ".atlas-screen")
             val newest = dir.listFiles()
-                ?.filter { it.isFile && it.lastModified >= turnStartMs }
-                ?.maxByOrNull { it.lastModified }
+                ?.filter { it.isFile && it.lastModified() >= turnStartMs }
+                ?.maxByOrNull { it.lastModified() }
                 ?: return
             _state.update {
                 it.copy(screenshotPath = newest.absolutePath, screenshotTick = it.screenshotTick + 1)
