@@ -362,6 +362,7 @@ class VoiceCallController(
     private fun handleVoiceError(code: Int) {
         if (!_state.value.inCall) return
         container.debugLog("voice error code=" + code + " state=" + _state.value.state)
+        if (useRecorder) return
         recognizerActive = false
         if (code == SpeechRecognizer.ERROR_CLIENT && !useRecorder) {
             useRecorder = true
