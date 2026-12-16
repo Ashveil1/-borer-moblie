@@ -205,7 +205,10 @@ class OfflineTtsSpeaker(
             maxNumSentences = 1,
             silenceScale = 0.2f
         )
-        val created = OfflineTts(context.assets, config)
+        // Models live in filesDir, so use the filesystem constructor.
+        // Passing AssetManager would make sherpa-onnx resolve the absolute
+        // model/tokens paths as APK asset names and fail to create the engine.
+        val created = OfflineTts(assetManager = null, config = config)
         engine = created
         engineLanguage = language
         debugLog("offline tts ready lang=" + language + " sampleRate=" + created.sampleRate())
